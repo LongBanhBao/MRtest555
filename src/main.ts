@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createIsland, islandRadius } from './island';
+import { createSnow } from './snow';
 import { createTree, crownLift } from './tree';
 import skyUrl from './sky.png';
 
@@ -43,6 +44,8 @@ function start(context: WebGL2RenderingContext) {
   const gold = new DirectionalLight(0xffca77, 2.25);
   gold.position.set(6, 5, 8);
   scene.add(createIsland(), tree, moon, gold, new HemisphereLight(0xebf6ff, 0x44678e, 1.4));
+  const snow = createSnow(renderer, scene);
+  scene.add(snow.points);
 
   const controls = new OrbitControls(camera, canvas);
   controls.enablePan = false;
@@ -179,6 +182,7 @@ function start(context: WebGL2RenderingContext) {
       focus.setAttribute('aria-pressed', String(focused));
     }
     lights.update(motion.matches ? 0 : now * .001, canvas.height);
+    snow.update(motion.matches ? 0 : delta * .001, canvas.height);
     renderer.render(scene, camera);
   });
 }
