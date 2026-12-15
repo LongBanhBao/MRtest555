@@ -124,7 +124,7 @@ const fragmentShader = `
 export function createSnow(renderer: WebGLRenderer, scene: Scene) {
   const surface = captureSurface(renderer, scene);
   const random = randomSource(2412);
-  const count = 1260;
+  const count = 1512;
   const geometry = new BufferGeometry();
   const positions = new Float32BufferAttribute(count * 3, 3).setUsage(DynamicDrawUsage);
   const settled = new Float32BufferAttribute(count, 1).setUsage(DynamicDrawUsage);
@@ -144,7 +144,7 @@ export function createSnow(renderer: WebGLRenderer, scene: Scene) {
     const phase = random() * 2 * Math.PI;
     traits.setXY(i, size, phase);
     return {
-      radius: i < 165 ? islandRadius + 3 : 78,
+      radius: i < 198 ? islandRadius + 3 : 78,
       speed: (.66 + .74 * random()) * (1 - .32 * size),
       phase, sway: .38 + .46 * random(),
     };
