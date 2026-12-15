@@ -6,6 +6,7 @@
     "dev": "vite",
     "check": "tsc --noEmit",
     "build": "npm run check && vite build",
+    "postbuild": "node scripts/pages.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
