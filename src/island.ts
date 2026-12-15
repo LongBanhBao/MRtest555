@@ -8,11 +8,11 @@ import { randomSource } from './random';
 
 const noise = new ImprovedNoise();
 const columns = 320;
-const radius = 12.6;
-const depth = 16.8;
+export const islandRadius = 17.8;
+const depth = 18;
 
 function rim(angle: number) {
-  return radius + 0.52 * Math.sin(3 * angle + 0.5) + 0.34 * Math.sin(7 * angle)
+  return islandRadius + 0.52 * Math.sin(3 * angle + 0.5) + 0.34 * Math.sin(7 * angle)
     + 0.22 * Math.cos(11 * angle) + 0.14 * Math.sin(23 * angle) + 0.06 * Math.cos(53 * angle);
 }
 
@@ -145,12 +145,12 @@ const snowShader = grain + `
     float drift = fbm(p * 1.45) + .14 * noise2(p * 16.);
     float light = clamp(.24 + .55 * N.y - .19 * N.x + .11 * drift, 0., 1.);
     vec3 snow = mix(vec3(.26,.57,.85), vec3(.94,.99,1.), light);
-    float shade = smoothstep(4.6, 9.8, d + (drift - .5) * 1.6);
+    float shade = smoothstep(3.2, 10.4, d + (drift - .5) * 1.6);
     float moon = smoothstep(4., 9., length(p - vec2(2.7, -1.8)) + drift);
-    snow *= mix(vec3(.12,.24,.44), vec3(.84,.94,1.), shade);
+    snow *= mix(vec3(.50,.63,.79), vec3(.84,.94,1.), shade);
     snow *= mix(vec3(.76,.85,.97), vec3(1.), moon);
     float glow = exp(-pow(abs(d-7.) * .58, 2.)) * (.24 + .76 * fbm(p * 1.1));
-    snow += vec3(.43,.22,.055) * glow;
+    snow += vec3(.14,.09,.12) * glow;
     snow += .065 * (drift - .55) + .032 * (crystal - .5);
     snow += .17 * smoothstep(.94, 1., crystal) * shade;
     gl_FragColor = vec4(snow, 1.);

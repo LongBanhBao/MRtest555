@@ -3,8 +3,8 @@ import {
   Spherical, SRGBColorSpace, TextureLoader, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { createIsland } from './island';
-import { createTree } from './tree';
+import { createIsland, islandRadius } from './island';
+import { createTree, crownLift } from './tree';
 import skyUrl from './sky.png';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#world')!;
@@ -52,7 +52,7 @@ function start(context: WebGL2RenderingContext) {
   controls.maxPolarAngle = 2.31;
   controls.zoomSpeed = 1.04;
   controls.rotateSpeed = .65;
-  const homeAngle = Math.PI / 2 - .19;
+  const homeAngle = Math.PI / 2 - .14;
   const offset = new Vector3();
   const spherical = new Spherical();
   let homeDistance = 0;
@@ -63,7 +63,7 @@ function start(context: WebGL2RenderingContext) {
   const destinationOffset = new Vector3();
 
   function targetHeight(distance: number) {
-    return MathUtils.lerp(4.05, 11.2, MathUtils.smoothstep(homeDistance - distance, 0, homeDistance - treeDistance));
+    return MathUtils.lerp(4.95, 11.5 + crownLift / 2, MathUtils.smoothstep(homeDistance - distance, 0, homeDistance - treeDistance));
   }
 
   function setView(view: Spherical) {
@@ -81,8 +81,8 @@ function start(context: WebGL2RenderingContext) {
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
-    homeDistance = Math.max(79, 51 / aspect);
-    treeDistance = Math.max(47.5, 31.5 / aspect);
+    homeDistance = Math.max(88, 4 * islandRadius / aspect);
+    treeDistance = Math.max(53, 32 / aspect);
     controls.minDistance = 16;
     controls.maxDistance = 1.48 * homeDistance;
     if (oldDistance === 0) {

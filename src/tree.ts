@@ -1,13 +1,15 @@
 import {
-  BufferGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group,
-  LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshLambertMaterial, Vector3,
+  BufferGeometry, DoubleSide, Float32BufferAttribute, Group,
+  Mesh, MeshBasicMaterial, Vector3,
 } from 'three';
 import { baubles, topper, type Ornament } from './decorations';
 import { FairyLights } from './lights';
 import { createNeedles, variants } from './needles';
 import { randomSource } from './random';
+import { createTrunk } from './trunk';
 
 const tau = Math.PI * 2;
+export const crownLift = 3.05;
 
 class Foliage {
   private positions: number[] = [];
@@ -69,11 +71,12 @@ export function createTree() {
   const tips = randomSource(771);
   const leaves = new Foliage();
   const lights = new FairyLights();
+  const hooks: Vector3[] = [];
   const ornaments: Ornament[] = [];
   const palette = [0xd80916, 0xffbd43, 0x9e0317, 0xffdb92, 0xf21620];
-  const trunk = new Mesh(new CylinderGeometry(.07, .56, 21, 14), new MeshLambertMaterial({ color: 0x543526 }));
-  trunk.position.y = 10.5;
-  tree.add(trunk);
+  const crown = new Group();
+  crown.position.y = crownLift;
+  tree.add(createTrunk(crownLift + 21), crown);
 
   function branch(angle: number, height: number, reach: number) {
     const size = .58 + .09 * reach;
@@ -111,6 +114,7 @@ export function createTree() {
     }
 
     const tip = along(1);
+    hooks.push(tip.clone().add(new Vector3(.15 * Math.cos(angle), .13, .15 * Math.sin(angle))));
     const start = along(Math.max(.03, 1 - 1.46 * size / reach));
     leaves.add(start, angle, start.distanceTo(tip) + .25, tip.y - start.y + .23,
       -.48, random() * .42 - .21, Math.ceil(white), .93);
@@ -145,29 +149,6 @@ export function createTree() {
       .66, -.28, .65, i % 4, .94);
   }
 
-  // Separate short scallops let the warm garlands hang between branch tips.
-  const wires: Vector3[] = [];
-  for (let row = 0; row < 9; row++) {
-    const y = 2.05 + row * 2.16;
-    const radius = 7.48 * (1 - (y - 1.16) / 19.98) ** .89;
-    const count = Math.round(radius * 19);
-    const spans = Math.round(3 + radius * 1.13);
-    const loops: Vector3[] = [];
-    for (let i = 0; i < count; i++) {
-      const a = tau * i / count;
-      const wave = Math.cos(a * spans + row * 2.8);
-      const r = radius * (.985 + .037 * Math.sin(5 * a + row)) + .15 - wave * .12;
-      const drop = wave * (.13 + radius * .034) + .2 * Math.cos(a * 2 + row);
-      const point = new Vector3(Math.cos(a) * r, y + drop, Math.sin(a) * r);
-      loops.push(point);
-      lights.add(point, 1.03 + random() * .57);
-    }
-    loops.forEach((point, i) => wires.push(point, loops[(i + 1) % loops.length]));
-  }
-  tree.add(new LineSegments(
-    new BufferGeometry().setFromPoints(wires),
-    new LineBasicMaterial({ color: 0xffc15d, opacity: .43, transparent: true, depthWrite: false }),
-  ));
-  tree.add(leaves.mesh(), baubles(ornaments), topper(lights), lights.create());
+  crown.add(leaves.mesh(), baubles(ornaments), topper(lights), lights.create(), lights.spirals(hooks));
   return { tree, lights };
 }
