@@ -65,13 +65,35 @@ class Foliage {
   }
 }
 
+// Grow a short outer shoot from the nearest bough at each tie point.
+// The wider lower loops need more supports and more room to drape.
+function garlandHooks(leaves: Foliage, boughs: Vector3[]) {
+  const hooks = [new Vector3(-.18, 21.1, 0)];
+  const spans = 62;
+  for (let i = 1; i <= spans; i++) {
+    const t = Math.sqrt(1 + 3 * i / spans) - 1;
+    const angle = tau * (7.5 * t - .25);
+    const drop = .83 * t + .17 * t * t;
+    const radius = .22 + 7.23 * drop ** .89;
+    const hook = new Vector3(radius * Math.sin(angle), 21.1 - 19.23 * drop, radius * Math.cos(angle));
+    const base = boughs.reduce((a, b) => b.distanceToSquared(hook) < a.distanceToSquared(hook) ? b : a);
+    // Let the existing branches break up the symmetry of the spiral.
+    hook.lerp(base, .12);
+    const delta = hook.clone().sub(base);
+    leaves.add(base, Math.atan2(delta.z, delta.x), Math.hypot(delta.x, delta.z) + .11,
+      delta.y + .09, -.28, .23, i % 3, .94);
+    hooks.push(hook);
+  }
+  return hooks;
+}
+
 export function createTree() {
   const tree = new Group();
   const random = randomSource(251225);
   const tips = randomSource(771);
   const leaves = new Foliage();
   const lights = new FairyLights();
-  const hooks: Vector3[] = [];
+  const boughs: Vector3[] = [];
   const ornaments: Ornament[] = [];
   const palette = [0xd80916, 0xffbd43, 0x9e0317, 0xffdb92, 0xf21620];
   const crown = new Group();
@@ -114,7 +136,7 @@ export function createTree() {
     }
 
     const tip = along(1);
-    hooks.push(tip.clone().add(new Vector3(.15 * Math.cos(angle), .13, .15 * Math.sin(angle))));
+    boughs.push(along(.86));
     const start = along(Math.max(.03, 1 - 1.46 * size / reach));
     leaves.add(start, angle, start.distanceTo(tip) + .25, tip.y - start.y + .23,
       -.48, random() * .42 - .21, Math.ceil(white), .93);
@@ -149,6 +171,7 @@ export function createTree() {
       .66, -.28, .65, i % 4, .94);
   }
 
-  crown.add(leaves.mesh(), baubles(ornaments), topper(lights), lights.create(), lights.spirals(hooks));
+  const hooks = garlandHooks(leaves, boughs);
+  crown.add(leaves.mesh(), baubles(ornaments), topper(lights), lights.create(), lights.garland(hooks));
   return { tree, lights };
 }
