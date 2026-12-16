@@ -9,6 +9,8 @@ const shoulder = .28;
 const spineStep = .38;
 export const orbitX = 13.4, orbitZ = 10.6;
 const strokeRate = tau / 2.45;
+// Star centre in the whale's local frame during the embrace.
+export const cradle = new Vector3(1.6, -2.2, 0);
 
 // Local +X points towards the nose. Each surface is a series of closed
 // cross sections, sharing normals all the way around the seam.
@@ -82,10 +84,17 @@ const vertexShader = `
   attribute vec2 section;
   uniform mat4 spine[${jointCount}];
   uniform float beat;
+  uniform float hug;
+  uniform vec3 cradle;
   varying vec2 part;
   varying vec3 skin;
   varying vec3 n;
   varying vec3 viewDir;
+  varying float starlight;
+
+  mat2 rotate2d(float a) {
+    return mat2(cos(a), sin(a), -sin(a), cos(a));
+  }
 
   void main() {
     skin = position;
@@ -93,12 +102,18 @@ const vertexShader = `
     vec3 pos = position;
     vec3 norm = normal;
     if (section.x == 1.) {
-      // Each flipper folds from the shoulder, then flexes towards its tip.
+      // Sweep each fin forward at the shoulder before curling the tip in.
       float side = sign(pos.z);
       float a = side * (.25 * sin(beat + 1.45 - .82 * section.y) - .06 * side * cos(beat));
-      mat2 paddle = mat2(cos(a), sin(a), -sin(a), cos(a));
-      vec2 pivot = vec2(-.17, side * 1.05);
-      pos.yz = pivot + paddle * (pos.yz - pivot);
+      vec3 pivot = vec3(.5, -.17, side * 1.05);
+      mat2 sweep = rotate2d(-side * 1.08 * smoothstep(0., .82, hug));
+      float fold = smoothstep(.22, 1., hug);
+      mat2 paddle = rotate2d(mix(a, side * (.14 + 1.2 * section.y), fold));
+      pos -= pivot;
+      pos.xz = sweep * pos.xz;
+      pos.yz = paddle * pos.yz;
+      pos += pivot;
+      norm.xz = sweep * norm.xz;
       norm.yz = paddle * norm.yz;
     } else {
       float s = clamp((${shoulder} - pos.x) / ${spineStep}, 0., ${jointCount - 1}.);
@@ -107,6 +122,8 @@ const vertexShader = `
       pos = (pose * vec4(pos, 1.)).xyz;
       norm = mat3(pose) * norm;
     }
+    vec3 toStar = cradle - pos;
+    starlight = hug * (.28 + max(0., dot(norm, normalize(toStar)))) / (1. + dot(toStar, toStar));
     vec4 world = modelMatrix * vec4(pos, 1.);
     n = mat3(modelMatrix) * norm;
     viewDir = cameraPosition - world.xyz;
@@ -119,6 +136,7 @@ const fragmentShader = `
   varying vec3 skin;
   varying vec3 n;
   varying vec3 viewDir;
+  varying float starlight;
   uniform float blink;
 
   float disc(vec2 p, vec2 radius) {
@@ -186,12 +204,16 @@ const fragmentShader = `
     }
     color += vec3(.22, .38, .48) * rim + vec3(.25, .27, .23) * pow(max(dot(N, normalize(V+L)), 0.), 39.);
     if (part.x < .5 && skin.x > 1.46 && abs(skin.y) < .7) color = face(color);
-    gl_FragColor = vec4(color, 1.);
+    gl_FragColor = vec4(color + starlight * vec3(.38, .19, .04), 1.);
   }
 `;
 
 export function orbitAngle(time: number) {
   return tau * time / 16 - .86 + .021 * Math.sin(strokeRate * time);
+}
+
+export function orbitSpeed(time: number) {
+  return tau / 16 + .021 * strokeRate * Math.cos(strokeRate * time);
 }
 
 function orbit(time: number, point: Vector3, phase: number) {
@@ -247,14 +269,17 @@ function createBubbles() {
 
 export function createWhale() {
   const spine = Array.from({ length: jointCount }, () => new Matrix4());
-  const uniforms = { spine: { value: spine }, beat: { value: 0 }, blink: { value: 0 } };
+  const uniforms = {
+    spine: { value: spine }, beat: { value: 0 }, blink: { value: 0 },
+    hug: { value: 0 }, cradle: { value: cradle },
+  };
   const whale = new Mesh(whaleGeometry(), new ShaderMaterial({ uniforms, vertexShader, fragmentShader }));
   const breath = createBubbles();
   const rotation = new Euler();
   const pivot = new Vector3();
   const shift = new Vector3();
 
-  function update(time: number, phase = 0, power = 1) {
+  function update(time: number, phase = 0, power = 1, hug = 0) {
     const beat = strokeRate * time;
     const a = orbit(time, whale.position, phase);
     const dx = orbitX * Math.cos(a), dz = -orbitZ * Math.sin(a);
@@ -263,6 +288,7 @@ export function createWhale() {
     const bank = .14 + .115 * Math.sin(a * 2 + .45) + .08 * Math.sin(beat);
     whale.rotation.set(bank, Math.atan2(-dz, dx), pitch, 'YZX');
     uniforms.beat.value = beat;
+    uniforms.hug.value = hug;
     const lid = (time + 1.7) % 5.35 - 2.675;
     uniforms.blink.value = Math.exp(-lid * lid * 128);
     breath.update(time, phase);

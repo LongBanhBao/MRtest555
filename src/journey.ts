@@ -1,5 +1,5 @@
 import { MathUtils, PerspectiveCamera, Spherical, Vector3, type Group } from 'three';
-import { orbitAngle, orbitX, orbitZ, type createWhale } from './whale';
+import { cradle, orbitAngle, orbitSpeed, orbitX, orbitZ, type createWhale } from './whale';
 
 type Swimmer = ReturnType<typeof createWhale>;
 const { lerp, smoothstep, clamp } = MathUtils;
@@ -10,28 +10,29 @@ const baseRadius = 10.5;
 const launchHeight = 17;
 const contactPitch = .27;
 const touchRadius = 3.25 * Math.cos(contactPitch) + .42;
+const touchHeight = 3.25 * Math.sin(contactPitch);
 const wide = 1.31;
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (t: number) => smoothstep(t, 0, 1);
 
-// Ease into and out of the helix while keeping most of the climb at a
-// steady angular speed. Its endpoints are exactly zero and one.
+// Enter the three turns at the speed of the low pass, then brake at the star.
+const turns = 3 * tau, climbTime = 10.8, ramp = .085;
+const area = 1 - .75 * ramp;
+const entrySpeed = .5 * turns / (climbTime * area);
 function climb(t: number): number {
-  const ramp = .085;
-  if (t < ramp) return t * t / (2 * ramp * (1 - ramp));
-  if (t > 1 - ramp) return 1 - climb(1 - t);
-  return (t - ramp / 2) / (1 - ramp);
+  if (t < ramp) return (.5 * t + .25 * t * t / ramp) / area;
+  if (t > 1 - ramp) return 1 - (1 - t) ** 2 / (2 * ramp * area);
+  return (t - .25 * ramp) / area;
 }
 
 export class Journey {
-  readonly start: Vector3;
-  readonly heading: number;
+  readonly startY: number;
   readonly tilt: number;
   readonly roll: number;
   readonly azimuth: number;
-  readonly approach: number;
+  readonly speed: number;
   readonly side: number;
-  readonly direction: number;
+  readonly carrySide: number;
   readonly home: number;
   readonly contactY: number;
   readonly diveEnd: number;
@@ -49,23 +50,28 @@ export class Journey {
 
   constructor(swimmer: Swimmer, star: Group, readonly viewer: number, time: number) {
     const { position, rotation } = swimmer.whale;
-    this.start = position.clone();
-    this.heading = rotation.y;
+    this.startY = position.y;
     this.tilt = rotation.z;
     this.roll = rotation.x;
     this.home = star.position.y;
-    this.contactY = star.getWorldPosition(new Vector3()).y - 3.25 * Math.sin(contactPitch);
-    this.azimuth = Math.atan2(position.x, position.z);
-    // Approach the nearer flank to keep the nose and star visible together.
-    const relative = wrap(this.azimuth - viewer);
-    const flank = Math.sign(relative || 1) * clamp(Math.abs(relative), 1.19, 1.89);
-    this.approach = flank - relative;
-    this.side = this.azimuth + this.approach;
-    this.direction = this.approach < 0 ? -1 : 1;
-    this.diveEnd = 1.95 + (position.y - 9) * .052;
-    this.spiralStart = this.diveEnd + .98 + .93 * Math.abs(this.approach);
-    this.touch = this.spiralStart + 10.8;
-    this.launch = this.touch + .4;
+    this.contactY = star.getWorldPosition(new Vector3()).y - touchHeight;
+    this.azimuth = Math.atan2(position.x / orbitX, position.z / orbitZ);
+    this.speed = orbitSpeed(time);
+    this.diveEnd = 2.2 + (position.y - 9) * .085;
+    // Keep swimming forward. Extend the glide just enough to end the third
+    // turn in profile, so the snout is visible as it reaches the star.
+    const next = this.azimuth + this.diveEnd * (this.speed + 2 * entrySpeed) / 3 + .9 * entrySpeed;
+    const relative = wrap(next - viewer);
+    let glide = 0;
+    if (relative < -2.3) glide = -2.3 - relative;
+    else if (Math.abs(relative) < 1.45) glide = 1.45 - relative;
+    else if (relative > 2.3) glide = tau - 2.3 - relative;
+    this.side = next + glide;
+    const profile = wrap(this.side - viewer);
+    this.carrySide = this.side - profile + Math.sign(profile) * (Math.PI - .12);
+    this.spiralStart = this.diveEnd + .9 + glide / entrySpeed;
+    this.touch = this.spiralStart + climbTime;
+    this.launch = this.touch + 1.25;
     this.apex = this.launch + 1.8;
     this.lap = this.apex + 2;
     this.land = this.apex + 8.25;
@@ -83,64 +89,74 @@ export class Journey {
     const lapPhase = t >= this.end ? this.phase
       : this.lapAngle + tau * turn - orbitAngle(time);
     const stroke = 1 - .67 * smoothstep(t, 0, .55) + .67 * smoothstep(t, this.spiralStart, this.spiralStart + 1.4);
-    swimmer.update(time, lapPhase, stroke);
+    const gather = smoothstep(t, this.touch, this.launch - .15);
+    const release = smoothstep(t, this.apex - .38, this.apex + .24);
+    const hug = gather * (1 - release);
+    swimmer.update(time, lapPhase, stroke, hug);
     bubbles.visible = t >= this.end;
     const lift = clamp((t - this.launch) / (this.apex - this.launch), 0, 1);
     const fall = smoothstep(t, this.apex, this.land);
     const rise = launchHeight * lift * lift * (2.45 - 1.45 * lift);
+    // Pivot around the star as the whale looks up, keeping the flippers
+    // in place even while the body changes pitch.
+    const carryPitch = lerp(.44, .68, smoothstep(lift, .04, .88));
+    const carryRadius = cradle.x * Math.cos(carryPitch) - cradle.y * Math.sin(carryPitch);
+    const carryY = this.contactY + touchHeight - cradle.x * Math.sin(carryPitch) - cradle.y * Math.cos(carryPitch);
     star.position.y = this.home + rise * (1 - fall);
     star.rotation.y = this.viewer * smoothstep(t, this.touch - 2.2, this.touch) * (1 - fall) + tau * fall;
     const flash = Math.exp(-(((t - this.touch - .15) / .23) ** 2));
-    star.scale.setScalar(1 + .18 * flash);
+    star.scale.setScalar(1 + .15 * flash - .16 * hug);
     if (t >= this.land) {
       star.position.y = this.home;
       star.rotation.y = 0;
       star.scale.setScalar(1);
     }
 
-    const tangent = this.direction > 0 ? 0 : Math.PI;
-    const startR = Math.hypot(this.start.x, this.start.z);
-    const turnIn = Math.atan2(startR - baseRadius, this.approach * startR);
     const beat = Math.sin(time * 2.58);
-    if (t < this.diveEnd) {
-      const v = t / this.diveEnd;
-      const down = smoothstep(v, 0, .31);
-      const level = smoothstep(v, .5, 1);
-      const yaw = this.heading + wrap(this.azimuth + turnIn - this.heading) * smoothstep(v, .23, .93);
-      const pitch = lerp(lerp(this.tilt, -1.38, down), 0, level);
-      p.copy(this.start);
-      p.y = lerp(this.start.y, ground, ease(v));
-      whale.rotation.set(this.roll * (1 - down), yaw, pitch, 'YZX');
-    } else if (t < this.spiralStart) {
-      const v = ease((t - this.diveEnd) / (this.spiralStart - this.diveEnd));
-      const angle = this.azimuth + this.approach * v;
-      const radius = lerp(startR, baseRadius, v);
-      p.set(radius * Math.sin(angle), lerp(ground, base, v), radius * Math.cos(angle));
-      whale.rotation.set(.13 * v, angle + lerp(turnIn, tangent, v), .16 * v, 'YZX');
+    if (t < this.spiralStart) {
+      // Blend the orbit ellipse into a circle while accelerating along it.
+      // Derive the body angles from the tangent, including the changing radii.
+      const v = Math.min(1, t / this.diveEnd);
+      const speed = lerp(this.speed, entrySpeed, v * (2 - v));
+      const angle = this.azimuth + this.diveEnd * v * (this.speed + (entrySpeed - this.speed) * v * (1 - v / 3))
+        + Math.max(0, t - this.diveEnd) * entrySpeed;
+      const s = Math.sin(angle), c = Math.cos(angle);
+      const x = lerp(orbitX, baseRadius, ease(v)), z = lerp(orbitZ, baseRadius, ease(v));
+      const rate = 6 * v * (1 - v) / this.diveEnd;
+      const dx = x * c * speed + (baseRadius - orbitX) * s * rate;
+      const dz = -z * s * speed + (baseRadius - orbitZ) * c * rate;
+      const skim = smoothstep(t, this.diveEnd, this.spiralStart);
+      p.set(x * s, lerp(this.startY, ground, ease(v)) + (base - ground) * skim, z * c);
+      const slope = Math.atan2((ground - this.startY) * rate, Math.hypot(dx, dz));
+      const pitch = lerp(this.tilt, slope, smoothstep(v, 0, .22)) + .16 * skim;
+      whale.rotation.set(lerp(this.roll, .13, ease(v)) + .13 * Math.sin(Math.PI * v), Math.atan2(-dz, dx), pitch, 'YZX');
     } else if (t < this.apex) {
       const v = climb(clamp((t - this.spiralStart) / (this.touch - this.spiralStart), 0, 1));
-      const angle = this.side + this.direction * 3 * tau * v;
-      const radius = lerp(touchRadius, baseRadius, (1 - v) ** 1.08);
+      const angle = this.side + turns * v + (this.carrySide - this.side) * gather;
+      const radius = lerp(lerp(touchRadius, baseRadius, (1 - v) ** 1.08), carryRadius, gather);
       const enter = smoothstep(v, 0, .06);
       const reach = smoothstep(v, .932, 1);
-      const yaw = angle + lerp(tangent + this.direction * .052 * enter, Math.PI / 2, reach);
+      const yaw = angle + lerp(.052 * enter, Math.PI / 2, reach);
       const pitch = lerp(.16 + .085 * beat * enter, contactPitch, reach);
-      const bank = lerp(.13, this.direction * .26 + .075 * beat, enter);
-      p.set(radius * Math.sin(angle), lerp(base, this.contactY, v) + rise, radius * Math.cos(angle));
-      whale.rotation.set(bank * (1 - reach), yaw, lerp(pitch, 1.47, smoothstep(lift, 0, .48)), 'YZX');
+      const bank = lerp(.13, .26 + .075 * beat, enter);
+      const height = lerp(lerp(base, this.contactY, v), carryY, gather);
+      p.set(radius * Math.sin(angle), height + rise, radius * Math.cos(angle));
+      whale.rotation.set(bank * (1 - reach), yaw, lerp(pitch, carryPitch, gather), 'YZX');
     } else if (t < this.lap) {
       const v = (t - this.apex) / (this.lap - this.apex);
       const arc = Math.sin(Math.PI * v);
       p.set(
-        lerp(touchRadius * Math.sin(this.side), wide * orbitX * Math.sin(this.lapAngle), ease(v)),
-        this.contactY + launchHeight + 3.3 * arc - 5 * ease(v),
-        lerp(touchRadius * Math.cos(this.side), wide * orbitZ * Math.cos(this.lapAngle), ease(v)),
+        lerp(carryRadius * Math.sin(this.carrySide), wide * orbitX * Math.sin(this.lapAngle), ease(v)),
+        lerp(carryY, this.contactY - 5, ease(v)) + launchHeight + 3.3 * arc,
+        lerp(carryRadius * Math.cos(this.carrySide), wide * orbitZ * Math.cos(this.lapAngle), ease(v)),
       );
-      // Pitch over the crest, turn outwards, then bank into the return lap.
-      const yaw = this.side - Math.PI / 2;
+      // Mirror the bank on opposite flanks to avoid rolling the long way
+      // around when the fins open and the whale turns away from the star.
+      const yaw = lerp(this.carrySide, this.side, smoothstep(v, 0, .48)) - Math.PI / 2;
       const exit = Math.atan2(orbitZ * Math.sin(this.lapAngle), orbitX * Math.cos(this.lapAngle));
-      whale.rotation.set(Math.PI * (1 - smoothstep(v, 0, .42)) + .23 * arc,
-        yaw + wrap(exit - yaw) * smoothstep(v, .48, 1), lerp(Math.PI - 1.47, -.53, smoothstep(v, 0, .8)), 'YZX');
+      const bank = Math.sign(this.side - this.carrySide) * (Math.PI * (1 - smoothstep(v, 0, .42)) + .23 * arc);
+      whale.rotation.set(bank,
+        yaw + wrap(exit - yaw) * smoothstep(v, .48, 1), lerp(Math.PI - carryPitch, -.53, smoothstep(v, 0, .8)), 'YZX');
     } else {
       const join = smoothstep(u, .64, 1);
       p.x *= lerp(wide, 1, join);
@@ -158,15 +174,17 @@ export class Journey {
     const up = smoothstep(t, this.touch - .8, this.apex + .42);
     const down = smoothstep(t, this.lap - .2, this.end - 1);
     const high = up * (1 - down);
+    const close = smoothstep(t, this.touch - 2.6, this.launch - .35) * (1 - smoothstep(t, this.launch + .4, this.lap));
     const width = 54 + 25 * smoothstep(t, this.apex - .55, this.lap);
-    const distance = Math.max(62 + 10 * up, width / original.aspect);
+    const distance = lerp(Math.max(62 + 10 * up, width / original.aspect), Math.max(36, 28 / original.aspect), close);
     this.camera.copy(original);
     const offset = this.camera.position.sub(target);
     const view = this.view.setFromVector3(offset);
     view.radius = lerp(view.radius, distance, blend);
     view.phi = lerp(view.phi, 1.47, blend);
     offset.setFromSpherical(view);
-    const y = lerp(target.y, 13.25 + 15.5 * high, blend);
+    const flight = smoothstep(t, this.launch, this.apex);
+    const y = lerp(target.y, lerp(13.25 + 15.5 * high, 24.6 + launchHeight * flight, close), blend);
     offset.y += y;
     this.camera.lookAt(0, y, 0);
     return this.camera;
