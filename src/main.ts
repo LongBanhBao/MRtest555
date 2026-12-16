@@ -6,6 +6,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createIsland, islandRadius } from './island';
 import { createSnow } from './snow';
 import { createTree, crownLift } from './tree';
+import { createWhale } from './whale';
 import skyUrl from './sky.png';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#world')!;
@@ -45,7 +46,8 @@ function start(context: WebGL2RenderingContext) {
   gold.position.set(6, 5, 8);
   scene.add(createIsland(), tree, moon, gold, new HemisphereLight(0xebf6ff, 0x44678e, 1.4));
   const snow = createSnow(renderer, scene);
-  scene.add(snow.points);
+  const swimmer = createWhale();
+  scene.add(snow.points, swimmer.whale, swimmer.bubbles);
 
   const controls = new OrbitControls(camera, canvas);
   controls.enablePan = false;
@@ -147,6 +149,7 @@ function start(context: WebGL2RenderingContext) {
   });
 
   let lastFrame = 0;
+  let swimTime = 0;
   controls.addEventListener('change', () => { dirty = true; });
   motion.addEventListener('change', () => {
     controls.enableDamping = !motion.matches;
@@ -183,6 +186,8 @@ function start(context: WebGL2RenderingContext) {
     }
     lights.update(motion.matches ? 0 : now * .001, canvas.height);
     snow.update(motion.matches ? 0 : delta * .001, canvas.height);
+    if (!motion.matches) swimTime += delta * .001;
+    swimmer.update(swimTime);
     renderer.render(scene, camera);
   });
 }
