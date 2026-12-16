@@ -42,7 +42,7 @@ export function topper(lights: FairyLights) {
   const group = new Group();
   const vertices: number[] = [];
   const colors: number[] = [];
-  const center = new Vector3(0, 22.15, 0);
+  group.position.y = 22.15;
   const palette = [0xfffaba, 0xffad24, 0xffdf62, 0xffc335, 0xfff6a0];
   const points = Array.from({ length: 10 }, (_, i) => {
     const angle = i * Math.PI / 5;
@@ -56,18 +56,15 @@ export function topper(lights: FairyLights) {
       const tint = new Color(palette[(i * 3) % 5]);
       colors.push(1, .98, .77, tint.r, tint.g, tint.b, tint.r, tint.g, tint.b);
     }
-    lights.add(center.clone().setZ(side * .4), 8.2, true);
+    lights.add(new Vector3(0, 0, side * .4), 8.2, true);
   }
   for (let i = 0; i < points.length; i += 2) {
-    lights.add(points[i].clone().add(center), 1.32);
+    lights.add(points[i], 1.32);
   }
   const gem = new BufferGeometry();
   gem.setAttribute('position', new Float32BufferAttribute(vertices, 3));
   gem.setAttribute('color', new Float32BufferAttribute(colors, 3));
   const star = new Mesh(gem, new MeshBasicMaterial({ side: DoubleSide, vertexColors: true }));
-  star.position.copy(center);
-  const stem = new Mesh(new CylinderGeometry(.058, .09, 1.27, 10), new MeshBasicMaterial({ color: 0xffcf56 }));
-  stem.position.y = 21.32;
-  group.add(star, stem);
+  group.add(star, lights.create());
   return group;
 }

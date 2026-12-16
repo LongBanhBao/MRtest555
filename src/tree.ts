@@ -172,6 +172,8 @@ export function createTree() {
   }
 
   const hooks = garlandHooks(leaves, boughs);
-  crown.add(leaves.mesh(), baubles(ornaments), topper(lights), lights.create(), lights.garland(hooks));
-  return { tree, lights };
+  const starLights = new FairyLights();
+  const star = topper(starLights);
+  crown.add(leaves.mesh(), baubles(ornaments), star, lights.create(), lights.garland(hooks));
+  return { tree, lights, star, starLights };
 }

@@ -21,6 +21,7 @@ canvas {
 }
 
 canvas:active { cursor: grabbing; }
+canvas.inviting { cursor: pointer; }
 
 #hint, .controls {
   position: absolute;
@@ -62,6 +63,49 @@ button:focus-visible { outline: 2px solid white; }
 button[aria-pressed="true"] .plus { display: none; }
 svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
+#whale-invite {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: max-content;
+  height: 38px;
+  padding: 0 17px;
+  border-radius: 20px;
+  font: 500 14px/1 system-ui, sans-serif;
+  color: #f5fcff;
+  background: linear-gradient(150deg, #4489b986, #0c3158bd);
+  box-shadow: inset 0 1px 7px #d2f8ff30, 0 3px 20px #0b274e60;
+  border-color: #c1edffa6;
+  text-shadow: 0 1px 4px #062548;
+  user-select: none;
+  touch-action: manipulation;
+  will-change: transform;
+}
+
+#whale-invite::after {
+  content: "";
+  position: absolute;
+  left: var(--tail);
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  background: #173e62db;
+  border: solid #c1edffa6;
+  border-width: 0 1px 1px 0;
+  transform: translateX(-50%) rotate(45deg);
+  border-bottom-right-radius: 3px;
+}
+
+#whale-invite.below::after {
+  top: -6px;
+  transform: translateX(-50%) rotate(225deg);
+}
+
+#whale-invite:is(:hover, :focus-visible) {
+  background: linear-gradient(150deg, #419dd5bc, #103d71df);
+  border-color: #ddfbff;
+}
+
 #error, noscript {
   position: absolute;
   top: 50%;
@@ -73,5 +117,6 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; strok
 
 @media (max-width: 620px), (max-height: 480px) {
   #hint { display: none; }
+  #whale-invite { font-size: 13px; padding: 0 13px; height: 35px; }
   .controls { right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); }
 }

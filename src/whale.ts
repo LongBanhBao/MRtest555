@@ -7,7 +7,7 @@ const tau = Math.PI * 2;
 const jointCount = 10;
 const shoulder = .28;
 const spineStep = .38;
-const orbitX = 13.4, orbitZ = 10.6;
+export const orbitX = 13.4, orbitZ = 10.6;
 const strokeRate = tau / 2.45;
 
 // Local +X points towards the nose. Each surface is a series of closed
@@ -190,9 +190,13 @@ const fragmentShader = `
   }
 `;
 
-function orbit(time: number, point: Vector3) {
+export function orbitAngle(time: number) {
+  return tau * time / 16 - .86 + .021 * Math.sin(strokeRate * time);
+}
+
+function orbit(time: number, point: Vector3, phase: number) {
   const beat = strokeRate * time;
-  const a = tau * time / 16 - .86 + .021 * Math.sin(beat);
+  const a = orbitAngle(time) + phase;
   const y = 14.1 - 3.85 * Math.cos(a + .26) + 1.28 * Math.sin(2 * a + .05);
   point.set(orbitX * Math.sin(a), y + .19 * Math.sin(beat), orbitZ * Math.cos(a));
   return a;
@@ -223,12 +227,12 @@ function createBubbles() {
   bubbles.frustumCulled = false;
   const center = new Vector3(), matrix = new Matrix4();
   const sizes = [.165, .088, .22, .12];
-  function update(time: number) {
+  function update(time: number, phase: number) {
     bubbles.count = 0;
     for (let i = 0; i < sizes.length; i++) {
       const age = (time + 1.45 - i * .36) % 4.9;
       if (age > 2.6) continue;
-      const a = orbit(time - age, center);
+      const a = orbit(time - age, center, phase);
       center.x += Math.cos(a) * (1.15 + .55 * age) + .25 * Math.sin(age * 2 + i);
       center.z -= Math.sin(a) * (1.15 + .55 * age);
       center.y += 1.27 + age * (1.55 + .16 * i);
@@ -250,9 +254,9 @@ export function createWhale() {
   const pivot = new Vector3();
   const shift = new Vector3();
 
-  function update(time: number) {
+  function update(time: number, phase = 0, power = 1) {
     const beat = strokeRate * time;
-    const a = orbit(time, whale.position);
+    const a = orbit(time, whale.position, phase);
     const dx = orbitX * Math.cos(a), dz = -orbitZ * Math.sin(a);
     const dy = 3.85 * Math.sin(a + .26) + 2.56 * Math.cos(2 * a + .05);
     const pitch = Math.atan2(dy, Math.hypot(dx, dz)) + .085 * Math.cos(beat);
@@ -261,14 +265,14 @@ export function createWhale() {
     uniforms.beat.value = beat;
     const lid = (time + 1.7) % 5.35 - 2.675;
     uniforms.blink.value = Math.exp(-lid * lid * 128);
-    breath.update(time);
+    breath.update(time, phase);
 
     // Carry the stroke along the spine. Each joint shares the previous
     // joint's endpoint so the tail bends without stretching the body.
     for (let i = 1; i < jointCount; i++) {
       const t = i / (jointCount - 1);
       const angle = t * (.25 + .59 * t) * Math.sin(beat - 2.55 * t);
-      rotation.set(.29 * t, -.32 * t, angle, 'YZX');
+      rotation.set(.29 * t, -.32 * t, angle * power, 'YZX');
       pivot.set(shoulder - (i - .5) * spineStep, 0, 0);
       shift.copy(pivot).applyMatrix4(spine[i - 1]);
       spine[i].makeRotationFromEuler(rotation);
@@ -276,5 +280,5 @@ export function createWhale() {
     }
   }
   update(0);
-  return { whale, bubbles: breath.bubbles, update };
+  return { whale, bubbles: breath.bubbles, spine, update };
 }
