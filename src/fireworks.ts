@@ -1,22 +1,41 @@
 import {
-  AdditiveBlending, BufferGeometry, Float32BufferAttribute, Points, ShaderMaterial, Vector3,
+  BufferGeometry, Curve, Float32BufferAttribute, Points, ShaderMaterial, Vector3,
 } from 'three';
 import type { Journey } from './journey';
 import { randomSource } from './random';
 
-const count = 50;
-const outer = 80, inner = 32;
-const segments = 3;
-const stride = (outer + inner) * segments + 1;
-// Contrasting outer crown and smaller, brighter heart.
-const palette = [
-  [[1, .57, .08], [.15, .68, 1]],
-  [[.08, .81, 1], [1, .79, .24]],
-  [[1, .78, .25], [.08, .98, .59]],
-  [[.05, .96, .52], [.58, .88, 1]],
-  [[1, .45, .04], [1, .93, .55]],
-  [[.16, .55, 1], [1, .69, .12]],
+const count = 34;
+const layers = [
+  { rays: 108, radius: 1 },
+  { rays: 48, radius: .76 },
+  { rays: 36, radius: .45 },
 ];
+const segments = 3;
+const stride = 1 + layers.reduce((sum, layer) => sum + layer.rays * segments, 0);
+// Crown, intermediate sparks and a contrasting heart.
+const palette = [
+  [[1, .43, .035], [1, .78, .16], [.04, .65, 1]],
+  [[.02, .67, 1], [.05, 1, .85], [1, .64, .11]],
+  [[1, .32, .015], [1, .55, .04], [1, .9, .33]],
+  [[.055, .38, 1], [.09, .87, 1], [1, .66, .09]],
+  [[1, .66, .06], [1, .86, .34], [.02, .97, .56]],
+  [[.04, .82, .94], [.36, .79, 1], [1, .85, .4]],
+  [[1, .78, .28], [1, .43, .03], [.12, .55, 1]],
+  [[.015, .96, .38], [.02, .82, .76], [1, .76, .15]],
+];
+
+// Use the show's viewing angle to space bursts. A shortened depth axis
+// gives more room at the sides where successive bursts line up on screen.
+class SpacingCurve extends Curve<Vector3> {
+  constructor(private journey: Journey) { super(); }
+
+  getPoint(t: number, point = new Vector3()) {
+    const { spiral, viewer } = this.journey;
+    const { x, y, z } = spiral.getPoint(t, point);
+    const c = Math.cos(viewer), s = Math.sin(viewer);
+    return point.set(x * c - z * s, y, .56 * (x * s + z * c));
+  }
+}
 
 const vertexShader = `
   attribute vec3 ray;
@@ -27,11 +46,11 @@ const vertexShader = `
   varying vec3 light;
   varying vec2 streak;
   varying vec2 sprite;
-  varying vec3 trail;
+  varying vec4 trail;
 
   vec3 offset(float t) {
     // Air resistance slows the expanding shell as sparks fall.
-    return ray * (1. - exp(-6.5 * t)) - vec3(0., (1.12 + .58 * fuse.y) * t * t, 0.);
+    return ray * (1. - exp(-6.7 * t)) - vec3(0., (1.32 + .86 * fuse.y) * t * t, 0.);
   }
 
   void main() {
@@ -39,23 +58,24 @@ const vertexShader = `
     float seed = fuse.y;
     float flash = float(fuse.z < 0.);
     float part = max(fuse.z, 0.);
-    float twinkle = .77 + .23 * sin(39. * age + seed * 53.);
-    float fade = 1. - smoothstep(.39 + .2 * seed, .84 + .16 * seed, age);
+    float twinkle = .81 + .19 * sin(39. * age + seed * 53.);
+    float fade = 1. - smoothstep(.42 + .16 * seed, .86 + .14 * seed, age);
     // Sample different times along each spark's arc. Shorten the tail
     // gradually so the crown breaks into individual falling embers.
-    float start = age * mix(.045 + .045 * seed, 1., smoothstep(.36, .91, age));
+    float start = age * mix(.06 + .06 * seed, 1., smoothstep(.4, .93, age));
     float stepSize = 1. / ${segments}.;
     vec3 tail = offset(mix(start, age, pow(part, 1.5)));
     vec3 head = offset(mix(start, age, pow(part + stepSize, 1.5)));
     vec4 view = modelViewMatrix * vec4(position + .5 * (head + tail), 1.);
     float pixels = height * projectionMatrix[1][1] / (-2. * view.z);
     streak = (mat3(modelViewMatrix) * (head - tail)).xy * pixels;
-    float radius = mix(clamp(pixels * (.024 + .019 * seed), .85, 2.3), pixels * .38, flash);
-    float gain = clamp(pixels / 23., .38, 1.);
+    float radius = mix(clamp(pixels * (.034 + .021 * seed), .94, 3.), pixels * .46, flash);
+    float gain = clamp(pixels / 24., .44, 1.);
     // Let the central flash lead until the rays spread apart behind the whale.
-    gain *= .22 + .78 * smoothstep(.015, .15, age);
-    light = tint * mix(fade * twinkle * gain, 1.8 * exp(-13. * age), flash);
-    trail = vec3(part, stepSize, flash);
+    gain *= .1 + .9 * smoothstep(.02, .16, age);
+    light = tint * mix(fade * twinkle * gain, 1.75 * exp(-11. * age), flash);
+    float glint = smoothstep(.84, .98, seed) * smoothstep(.72, 1., twinkle);
+    trail = vec4(part, stepSize, flash, glint);
     gl_PointSize = max(abs(streak.x), abs(streak.y)) + 6. * radius;
     sprite = vec2(gl_PointSize, radius);
     gl_Position = projectionMatrix * view;
@@ -66,18 +86,24 @@ const fragmentShader = `
   varying vec3 light;
   varying vec2 streak;
   varying vec2 sprite;
-  varying vec3 trail;
+  varying vec4 trail;
   void main() {
     vec2 p = (gl_PointCoord - .5) * vec2(1., -1.) * sprite.x + .5 * streak;
     float along = clamp(dot(p, streak) / max(.0001, dot(streak, streak)), 0., 1.);
     float d = length(p - along * streak) / sprite.y;
-    float tip = length(p - streak) / sprite.y;
+    vec2 end = abs(p - streak) / sprite.y;
+    float tip = length(end);
     float taper = trail.x + trail.y * along;
-    float line = exp(-2.1 * d * d) * (.12 + .74 * taper) * min(1., length(streak));
-    float gleam = mix(.16, 1.55, step(.99, trail.x + trail.y)) + trail.z;
-    float spark = gleam * (exp(-1.8 * tip * tip) + .22 * exp(-1.6 * tip));
-    float halo = exp(-1.7 * d) * (.09 * taper + .46 * trail.z);
-    gl_FragColor = vec4(light * (spark + line + halo), 1.);
+    float line = exp(-2.4 * d * d) * (.06 + .8 * taper) * min(1., length(streak));
+    float head = step(.99, trail.x + trail.y);
+    float gleam = mix(.15, 1.9, head) + trail.z;
+    float spark = gleam * (exp(-1.8 * tip * tip) + .32 * exp(-1.25 * tip));
+    spark += head * trail.w * 2. * exp(-4. * min(end.x, end.y) - .68 * tip);
+    float halo = exp(-1.35 * d) * (.16 * taper + .5 * trail.z);
+    vec3 color = light * (spark + line + halo);
+    // Partly mask the background so bright overlapping sparks keep their hue.
+    float brightness = max(color.r, max(color.g, color.b));
+    gl_FragColor = vec4(color, min(.75, .5 * brightness));
   }
 `;
 
@@ -96,17 +122,17 @@ export function createFireworks() {
   for (let i = 0; i < count; i++) {
     const colors = palette[i % palette.length];
     const angle = random() * Math.PI * 2;
-    const size = 1.5 + .28 * random();
+    const size = 2.12 + .25 * random();
     let k = i * stride;
-    for (const [layer, rays] of [outer, inner].entries()) {
+    for (const [layer, { rays, radius }] of layers.entries()) {
       const [r, g, b] = colors[layer];
       for (let j = 0; j < rays; j++) {
         const seed = random();
         const y = 2 * (j + .5) / rays - 1;
         const a = angle + layer + j * 2.39996 + .09 * random();
-        const length = size * (.88 + .14 * random()) * (layer === 0 ? 1 : .49);
+        const length = size * (.9 + .12 * random()) * radius;
         const radial = Math.sqrt(1 - y * y) * length;
-        const white = seed > .88 ? .38 : 0;
+        const white = seed > .88 ? .36 : 0;
         for (let part = 0; part < segments; part++, k++) {
           ray.setXYZ(k, radial * Math.cos(a), y * length, radial * Math.sin(a));
           tint.setXYZ(k, r + white, g + white, b + white);
@@ -120,7 +146,7 @@ export function createFireworks() {
 
   const uniforms = { progress: { value: 0 }, height: { value: 1 } };
   const bursts = new Points(geometry, new ShaderMaterial({
-    uniforms, vertexShader, fragmentShader, transparent: true, depthWrite: false, blending: AdditiveBlending,
+    uniforms, vertexShader, fragmentShader, transparent: true, depthWrite: false, premultipliedAlpha: true,
   }));
   bursts.frustumCulled = false;
   bursts.visible = false;
@@ -128,10 +154,13 @@ export function createFireworks() {
   const center = new Vector3();
   let current: Journey | undefined;
 
-  function place({ spiral }: Journey) {
-    const spacing = spiral.getLength() / count;
+  function place(journey: Journey) {
+    const { spiral } = journey;
+    const path = new SpacingCurve(journey);
+    // Leave the final approach clear as the camera closes in on the star.
+    const spacing = (path.getLength() - 2.3) / count;
     for (let i = 0; i < count; i++) {
-      const v = spiral.getUtoTmapping(0, (i + .5) * spacing);
+      const v = path.getUtoTmapping(0, (i + .5) * spacing);
       spiral.getPoint(v, center);
       starts[i] = v / spiral.halfTurn;
       for (let k = i * stride; k < (i + 1) * stride; k++) {
