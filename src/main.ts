@@ -1,8 +1,9 @@
 import {
-  DirectionalLight, HemisphereLight, MathUtils, PerspectiveCamera, Scene,
-  Spherical, SRGBColorSpace, TextureLoader, Vector3, WebGLRenderer,
+  DirectionalLight, HemisphereLight, MathUtils, Mesh, PerspectiveCamera, Raycaster,
+  Scene, Spherical, SRGBColorSpace, TextureLoader, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createFireworks } from './fireworks';
 import { inviteWhale } from './invite';
 import { createIsland, islandRadius } from './island';
 import { Journey } from './journey';
@@ -13,10 +14,12 @@ import { createWhale } from './whale';
 import skyUrl from './sky.png';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#world')!;
+const stage = document.querySelector<HTMLElement>('#stage')!;
 const hint = document.querySelector<HTMLElement>('#hint')!;
 const focus = document.querySelector<HTMLButtonElement>('#focus')!;
 const reset = document.querySelector<HTMLButtonElement>('#reset')!;
 const fullscreen = document.querySelector<HTMLButtonElement>('#fullscreen')!;
+const toolbar = document.querySelector<HTMLElement>('.controls')!;
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 
 function label(button: HTMLButtonElement, text: string) {
@@ -53,14 +56,17 @@ function start(context: WebGL2RenderingContext) {
   star.visible = true;
   const swimmer = createWhale();
   const dust = createStardust();
-  scene.add(snow.points, swimmer.whale, swimmer.bubbles, dust.sparks);
+  const fireworks = createFireworks();
+  scene.add(snow.points, swimmer.whale, swimmer.bubbles, dust.sparks, fireworks.bursts);
 
-  const controls = new OrbitControls(camera, canvas);
-  controls.enablePan = false;
+  // A pinch may start with one finger on the moving speech bubble.
+  const controls = new OrbitControls(camera, stage);
+  controls.zoomToCursor = true;
+  controls.screenSpacePanning = true;
   controls.enableDamping = !motion.matches;
   controls.dampingFactor = .085;
-  controls.minPolarAngle = .17;
-  controls.maxPolarAngle = 2.31;
+  controls.minPolarAngle = .05;
+  controls.maxPolarAngle = Math.PI - .05;
   controls.zoomSpeed = 1.04;
   controls.rotateSpeed = .65;
   const homeAngle = Math.PI / 2 - .14;
@@ -72,13 +78,11 @@ function start(context: WebGL2RenderingContext) {
   let moving = false;
   const destination = new Spherical();
   const destinationOffset = new Vector3();
-
-  function targetHeight(distance: number) {
-    return MathUtils.lerp(4.95, 11.5 + crownLift / 2, MathUtils.smoothstep(homeDistance - distance, 0, homeDistance - treeDistance));
-  }
+  const destinationTarget = new Vector3();
+  const homeTarget = new Vector3(0, 4.95, 0);
+  const treeTarget = new Vector3(0, 11.5 + crownLift / 2, 0);
 
   function setView(view: Spherical) {
-    controls.target.set(0, targetHeight(view.radius), 0);
     camera.position.setFromSpherical(view).add(controls.target);
     controls.update();
   }
@@ -94,9 +98,10 @@ function start(context: WebGL2RenderingContext) {
     camera.updateProjectionMatrix();
     homeDistance = Math.max(88, 4 * islandRadius / aspect);
     treeDistance = Math.max(53, 32 / aspect);
-    controls.minDistance = 16;
-    controls.maxDistance = 1.48 * homeDistance;
+    controls.minDistance = 2.5;
+    controls.maxDistance = 2 * homeDistance;
     if (oldDistance === 0) {
+      controls.target.copy(homeTarget);
       setView(new Spherical(homeDistance, homeAngle, 0));
     } else {
       moving = false;
@@ -108,10 +113,24 @@ function start(context: WebGL2RenderingContext) {
   resize();
   window.addEventListener('resize', resize);
 
-  function goTo(closeUp: boolean) {
-    hint.style.opacity = '0';
+  // Clear damping without letting a pending drag alter the view we return to.
+  function stopMotion() {
+    moving = false;
+    const position = camera.position.clone(), target = controls.target.clone();
+    controls.enableDamping = false;
     controls.update();
+    controls.target.copy(target);
+    camera.position.copy(position);
+    controls.update();
+    controls.enableDamping = !motion.matches;
+  }
+
+  function goTo(closeUp: boolean) {
+    if (!controls.enabled) return;
+    hint.style.opacity = '0';
+    stopMotion();
     const angle = closeUp ? controls.getAzimuthalAngle() : 0;
+    destinationTarget.copy(closeUp ? treeTarget : homeTarget);
     destination.set(closeUp ? treeDistance : homeDistance, closeUp ? 1.49 : homeAngle, angle);
     destinationOffset.setFromSpherical(destination);
     moving = true;
@@ -120,11 +139,38 @@ function start(context: WebGL2RenderingContext) {
     moving = false;
     hint.style.opacity = '0';
   });
+  const picker = new Raycaster();
+  const solids: Mesh[] = [];
+  scene.traverse(object => {
+    if (object instanceof Mesh && object !== swimmer.bubbles) solids.push(object);
+  });
+  stage.addEventListener('dblclick', event => {
+    if (!controls.enabled || event.button !== 0) return;
+    stopMotion();
+    const cursor = new Vector2(2 * event.clientX / canvas.clientWidth - 1, 1 - 2 * event.clientY / canvas.clientHeight);
+    picker.setFromCamera(cursor, camera);
+    const hit = picker.intersectObjects(solids, false)[0];
+    // Empty sky has no depth, so use the plane through the current pivot.
+    if (hit) destinationTarget.copy(hit.point);
+    else {
+      const depth = destinationTarget.copy(controls.target).project(camera).z;
+      destinationTarget.set(cursor.x, cursor.y, depth).unproject(camera);
+    }
+    destination.setFromVector3(offset.subVectors(camera.position, controls.target));
+    if (hit) destination.radius = MathUtils.clamp(hit.distance, controls.minDistance, controls.maxDistance);
+    destinationOffset.setFromSpherical(destination);
+    moving = true;
+  });
+  stage.addEventListener('contextmenu', event => event.preventDefault());
+  stage.addEventListener('wheel', event => {
+    if (!controls.enabled) event.preventDefault();
+  }, { passive: false });
   focus.addEventListener('click', () => goTo(!focused));
   reset.addEventListener('click', () => goTo(false));
   if (document.fullscreenEnabled) {
     fullscreen.hidden = false;
     fullscreen.addEventListener('click', async () => {
+      if (!controls.enabled) return;
       try {
         if (document.fullscreenElement) await document.exitFullscreen();
         else await document.documentElement.requestFullscreen();
@@ -137,6 +183,7 @@ function start(context: WebGL2RenderingContext) {
     });
   }
   canvas.addEventListener('keydown', event => {
+    if (!controls.enabled) return;
     if (event.key === 'Home') return goTo(false);
     spherical.setFromVector3(offset.subVectors(camera.position, controls.target));
     switch (event.key) {
@@ -159,9 +206,18 @@ function start(context: WebGL2RenderingContext) {
   let phase = 0;
   let elapsed = 0;
   let journey: Journey | undefined;
-  const invite = inviteWhale(canvas, camera, swimmer, () => {
+  function lockShow(playing: boolean) {
+    controls.enabled = !playing;
+    toolbar.hidden = playing;
+    hint.hidden = playing;
+    canvas.classList.toggle('playing', playing);
+    for (const button of [focus, reset, fullscreen]) button.disabled = playing;
+  }
+  const invite = inviteWhale(stage, camera, swimmer, () => {
     if (journey) return;
+    stopMotion();
     journey = new Journey(swimmer, star, controls.getAzimuthalAngle(), swimTime);
+    lockShow(true);
     elapsed = 0;
     dirty = true;
     invite(true);
@@ -184,15 +240,15 @@ function start(context: WebGL2RenderingContext) {
       spherical.theta += Math.atan2(Math.sin(turn), Math.cos(turn)) * speed;
       spherical.phi = MathUtils.lerp(spherical.phi, destination.phi, speed);
       spherical.radius = MathUtils.lerp(spherical.radius, destination.radius, speed);
-      if (offset.setFromSpherical(spherical).distanceTo(destinationOffset) < .03) {
+      controls.target.lerp(destinationTarget, speed);
+      if (offset.setFromSpherical(spherical).distanceTo(destinationOffset) < .03 &&
+          controls.target.distanceTo(destinationTarget) < .01) {
         moving = false;
         spherical.copy(destination);
+        controls.target.copy(destinationTarget);
       }
       setView(spherical);
-    } else {
-      const shift = targetHeight(controls.getDistance()) - controls.target.y;
-      controls.target.y += shift;
-      camera.position.y += shift;
+    } else if (controls.enabled) {
       controls.update();
     }
     const closeUp = controls.getDistance() < (homeDistance + treeDistance) / 2;
@@ -212,11 +268,13 @@ function start(context: WebGL2RenderingContext) {
       if (elapsed >= journey.end) {
         phase = journey.phase;
         journey = undefined;
+        lockShow(false);
       }
     } else {
       swimmer.update(swimTime, phase);
     }
     dust.update(journey, elapsed, swimmer, star, canvas.height);
+    fireworks.update(journey, elapsed, canvas.height);
     renderer.render(scene, journey ? journey.frame(elapsed, camera, controls.target) : camera);
     invite(!!journey);
   });
@@ -227,6 +285,6 @@ if (context) {
   start(context);
 } else {
   hint.hidden = true;
-  document.querySelector<HTMLElement>('.controls')!.hidden = true;
+  toolbar.hidden = true;
   document.querySelector<HTMLElement>('#error')!.hidden = false;
 }

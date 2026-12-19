@@ -1,4 +1,4 @@
-import { MathUtils, PerspectiveCamera, Spherical, Vector3, type Group } from 'three';
+import { Curve, MathUtils, PerspectiveCamera, Spherical, Vector3, type Group } from 'three';
 import { cradle, orbitAngle, orbitSpeed, orbitX, orbitZ, type createWhale } from './whale';
 
 type Swimmer = ReturnType<typeof createWhale>;
@@ -16,13 +16,30 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (t: number) => smoothstep(t, 0, 1);
 
 // Enter the three turns at the speed of the low pass, then brake at the star.
-const turns = 3 * tau, climbTime = 10.8, ramp = .085;
+const revolutions = 3;
+const turns = revolutions * tau, climbTime = 10.8, ramp = .085;
 const area = 1 - .75 * ramp;
 const entrySpeed = .5 * turns / (climbTime * area);
 function climb(t: number): number {
   if (t < ramp) return (.5 * t + .25 * t * t / ramp) / area;
   if (t > 1 - ramp) return 1 - (1 - t) ** 2 / (2 * ramp * area);
   return (t - .25 * ramp) / area;
+}
+
+// The swimmer and the fireworks use the same tapered helix. Its parameter
+// measures angle, whereas Curve's arc lengths measure distance travelled.
+class Spiral extends Curve<Vector3> {
+  readonly halfTurn = .5 / revolutions;
+
+  constructor(private side: number, private top: number) {
+    super();
+  }
+
+  getPoint(v: number, point = new Vector3()) {
+    const angle = this.side + turns * v;
+    const radius = lerp(touchRadius, baseRadius, (1 - v) ** 1.08);
+    return point.set(radius * Math.sin(angle), lerp(base, this.top, v), radius * Math.cos(angle));
+  }
 }
 
 export class Journey {
@@ -37,6 +54,7 @@ export class Journey {
   readonly contactY: number;
   readonly diveEnd: number;
   readonly spiralStart: number;
+  readonly spiral: Spiral;
   readonly touch: number;
   readonly launch: number;
   readonly apex: number;
@@ -47,6 +65,7 @@ export class Journey {
   readonly phase: number;
   private readonly camera = new PerspectiveCamera();
   private readonly view = new Spherical();
+  private readonly focus = new Vector3();
 
   constructor(swimmer: Swimmer, star: Group, readonly viewer: number, time: number) {
     const { position, rotation } = swimmer.whale;
@@ -70,6 +89,7 @@ export class Journey {
     const profile = wrap(this.side - viewer);
     this.carrySide = this.side - profile + Math.sign(profile) * (Math.PI - .12);
     this.spiralStart = this.diveEnd + .9 + glide / entrySpeed;
+    this.spiral = new Spiral(this.side, this.contactY);
     this.touch = this.spiralStart + climbTime;
     this.launch = this.touch + 1.25;
     this.apex = this.launch + 1.8;
@@ -78,6 +98,10 @@ export class Journey {
     this.end = this.lap + 8;
     this.lapAngle = Math.atan2(Math.sin(this.side) / orbitX, Math.cos(this.side) / orbitZ);
     this.phase = this.lapAngle + tau - orbitAngle(time + this.end);
+  }
+
+  spiralProgress(t: number) {
+    return climb(clamp((t - this.spiralStart) / climbTime, 0, 1));
   }
 
   pose(t: number, time: number, swimmer: Swimmer, star: Group) {
@@ -131,16 +155,19 @@ export class Journey {
       const pitch = lerp(this.tilt, slope, smoothstep(v, 0, .22)) + .16 * skim;
       whale.rotation.set(lerp(this.roll, .13, ease(v)) + .13 * Math.sin(Math.PI * v), Math.atan2(-dz, dx), pitch, 'YZX');
     } else if (t < this.apex) {
-      const v = climb(clamp((t - this.spiralStart) / (this.touch - this.spiralStart), 0, 1));
+      const v = this.spiralProgress(t);
       const angle = this.side + turns * v + (this.carrySide - this.side) * gather;
-      const radius = lerp(lerp(touchRadius, baseRadius, (1 - v) ** 1.08), carryRadius, gather);
       const enter = smoothstep(v, 0, .06);
       const reach = smoothstep(v, .932, 1);
       const yaw = angle + lerp(.052 * enter, Math.PI / 2, reach);
       const pitch = lerp(.16 + .085 * beat * enter, contactPitch, reach);
       const bank = lerp(.13, .26 + .075 * beat, enter);
-      const height = lerp(lerp(base, this.contactY, v), carryY, gather);
-      p.set(radius * Math.sin(angle), height + rise, radius * Math.cos(angle));
+      if (t < this.touch) {
+        this.spiral.getPoint(v, p);
+      } else {
+        const radius = lerp(touchRadius, carryRadius, gather);
+        p.set(radius * Math.sin(angle), lerp(this.contactY, carryY, gather) + rise, radius * Math.cos(angle));
+      }
       whale.rotation.set(bank * (1 - reach), yaw, lerp(pitch, carryPitch, gather), 'YZX');
     } else if (t < this.lap) {
       const v = (t - this.apex) / (this.lap - this.apex);
@@ -170,7 +197,8 @@ export class Journey {
   // Render the sequence through a second camera. Preserve the visitor's
   // original zoom and viewing angle when returning to the island.
   frame(t: number, original: PerspectiveCamera, target: Vector3) {
-    const blend = smoothstep(t, .08, this.spiralStart) * (1 - smoothstep(t, this.end - 2.4, this.end));
+    const settle = lerp(.45, this.spiralStart, smoothstep(original.position.distanceTo(target), 5, 60));
+    const blend = smoothstep(t, 0, settle) * (1 - smoothstep(t, this.end - 2.4, this.end));
     const up = smoothstep(t, this.touch - .8, this.apex + .42);
     const down = smoothstep(t, this.lap - .2, this.end - 1);
     const high = up * (1 - down);
@@ -184,9 +212,10 @@ export class Journey {
     view.phi = lerp(view.phi, 1.47, blend);
     offset.setFromSpherical(view);
     const flight = smoothstep(t, this.launch, this.apex);
-    const y = lerp(target.y, lerp(13.25 + 15.5 * high, 24.6 + launchHeight * flight, close), blend);
-    offset.y += y;
-    this.camera.lookAt(0, y, 0);
+    const y = lerp(13.25 + 15.5 * high, 24.6 + launchHeight * flight, close);
+    this.focus.set(0, y, 0).lerp(target, 1 - blend);
+    offset.add(this.focus);
+    this.camera.lookAt(this.focus);
     return this.camera;
   }
 }

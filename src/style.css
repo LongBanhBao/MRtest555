@@ -7,7 +7,7 @@ body {
 
 [hidden] { display: none !important; }
 
-main, canvas {
+main, #stage, canvas {
   position: fixed;
   inset: 0;
   width: 100%;
@@ -21,7 +21,8 @@ canvas {
 }
 
 canvas:active { cursor: grabbing; }
-canvas.inviting { cursor: pointer; }
+.inviting canvas { cursor: pointer; }
+canvas.playing { cursor: default; }
 
 #hint, .controls {
   position: absolute;
@@ -78,7 +79,7 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; strok
   border-color: #c1edffa6;
   text-shadow: 0 1px 4px #062548;
   user-select: none;
-  touch-action: manipulation;
+  touch-action: none;
   will-change: transform;
 }
 
@@ -115,8 +116,11 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; strok
   text-align: center;
 }
 
-@media (max-width: 620px), (max-height: 480px) {
+@media (max-width: 840px), (max-height: 480px) {
   #hint { display: none; }
+}
+
+@media (max-width: 620px), (max-height: 480px) {
   #whale-invite { font-size: 13px; padding: 0 13px; height: 35px; }
   .controls { right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); }
 }

@@ -81,8 +81,9 @@ export function createStardust() {
       lastTip.copy(tip);
       previous = 0;
     }
-    const n = Math.floor(t * 88) - Math.floor(previous * 88);
     const { touch, launch, land, end } = journey;
+    const rate = t >= journey.spiralStart && t < touch ? 22 : 88;
+    const n = Math.floor(t * rate) - Math.floor(previous * rate);
     if (t < end - 1.3) emit(t, lastTail, tail, n, .48, t > touch && t < journey.lap);
     if (t > launch && t < land) emit(t, lastTip, tip, n, .85, true);
     for (const at of [touch, land]) {

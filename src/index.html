@@ -10,9 +10,11 @@
 </head>
 <body>
   <main>
-    <canvas id="world" tabindex="0" aria-label="Cá voi xanh bơi quanh cây thông Giáng sinh trên đảo băng lơ lửng giữa trời tuyết. Dùng phím mũi tên để xoay, cộng và trừ để thu phóng, Home để về toàn cảnh."></canvas>
-    <button id="whale-invite" type="button" hidden>Hãy bấm vào tôi</button>
-    <p id="hint">Kéo để xoay · Cuộn để thu phóng</p>
+    <div id="stage">
+      <canvas id="world" tabindex="0" aria-label="Cá voi xanh bơi quanh cây thông Giáng sinh trên đảo băng. Kéo chuột trái để xoay, chuột phải để di chuyển, cuộn để thu phóng tại con trỏ, nhấp đúp để đổi tâm xoay. Dùng phím mũi tên để xoay, cộng và trừ để thu phóng, Home để về toàn cảnh."></canvas>
+      <button id="whale-invite" type="button" hidden>Hãy bấm vào tôi</button>
+    </div>
+    <p id="hint">Kéo để xoay · Kéo chuột phải để di chuyển · Cuộn để thu phóng · Nhấp đúp để đổi tâm</p>
     <div class="controls">
       <button id="focus" aria-label="Ngắm cây thông" title="Ngắm cây thông">
         <svg viewBox="0 0 24 24" aria-hidden="true">

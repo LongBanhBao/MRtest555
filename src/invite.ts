@@ -1,7 +1,7 @@
 import { MathUtils, Vector3, type PerspectiveCamera } from 'three';
 import type { createWhale } from './whale';
 
-export function inviteWhale(canvas: HTMLCanvasElement, camera: PerspectiveCamera,
+export function inviteWhale(stage: HTMLElement, camera: PerspectiveCamera,
   swimmer: ReturnType<typeof createWhale>, launch: () => void) {
   const button = document.querySelector<HTMLButtonElement>('#whale-invite')!;
   const { whale, spine } = swimmer;
@@ -27,36 +27,37 @@ export function inviteWhale(canvas: HTMLCanvasElement, camera: PerspectiveCamera
   let press: { x: number; y: number; id: number } | undefined;
   let active = false;
   let mouseX = -1000, mouseY = -1000;
-  canvas.addEventListener('pointerdown', event => {
+  stage.addEventListener('pointerdown', event => {
     press = undefined;
-    if (!active && event.isPrimary && event.button === 0 && hit(event.clientX, event.clientY)) {
+    if (!active && event.isPrimary && event.button === 0 &&
+        (event.target === button || hit(event.clientX, event.clientY))) {
       press = { x: event.clientX, y: event.clientY, id: event.pointerId };
     }
   });
-  canvas.addEventListener('pointermove', event => {
+  stage.addEventListener('pointermove', event => {
     if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 7) press = undefined;
     if (event.pointerType === 'mouse') {
       mouseX = event.clientX;
       mouseY = event.clientY;
     }
   });
-  canvas.addEventListener('pointerleave', () => { mouseX = mouseY = -1000; });
-  canvas.addEventListener('pointercancel', () => { press = undefined; });
-  canvas.addEventListener('pointerup', event => {
+  stage.addEventListener('pointerleave', () => { mouseX = mouseY = -1000; });
+  stage.addEventListener('pointercancel', () => { press = undefined; });
+  stage.addEventListener('pointerup', event => {
     if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= 7) launch();
     press = undefined;
   });
-  button.addEventListener('pointerdown', event => button.setPointerCapture(event.pointerId));
-  button.addEventListener('click', launch);
+  // Pointer taps are handled above with drag and multi-touch cancellation.
+  button.addEventListener('click', event => { if (event.detail === 0) launch(); });
 
   function update(playing: boolean) {
     active = playing;
     if (playing) {
       button.hidden = true;
-      canvas.classList.remove('inviting');
+      stage.classList.remove('inviting');
       return;
     }
-    const width = canvas.clientWidth, height = canvas.clientHeight;
+    const width = stage.clientWidth, height = stage.clientHeight;
     for (const target of targets) {
       const { center, local, joint, radius } = target;
       center.copy(local).applyMatrix4(spine[joint]).applyMatrix4(whale.matrixWorld)
@@ -66,7 +67,7 @@ export function inviteWhale(canvas: HTMLCanvasElement, camera: PerspectiveCamera
       center.x = (center.x + 1) * width / 2;
       center.y = (1 - center.y) * height / 2;
     }
-    canvas.classList.toggle('inviting', hit(mouseX, mouseY));
+    stage.classList.toggle('inviting', hit(mouseX, mouseY));
     const { center, pixels } = targets[0];
     button.hidden = center.z < -1 || center.z > 1 || center.x < -pixels || center.x > width + pixels
       || center.y < -pixels || center.y > height + pixels;
