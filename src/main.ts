@@ -63,6 +63,11 @@ function start(context: WebGL2RenderingContext) {
   const controls = new OrbitControls(camera, stage);
   controls.zoomToCursor = true;
   controls.screenSpacePanning = true;
+  // Leave room for both the star and the ice tip. A larger island also
+  // expands the space reachable by dragging, pinching or changing the pivot.
+  const panRadius = 1.35 * islandRadius;
+  controls.cursor.set(0, 3.6, 0);
+  controls.maxTargetRadius = panRadius;
   controls.enableDamping = !motion.matches;
   controls.dampingFactor = .085;
   controls.minPolarAngle = .05;
@@ -156,6 +161,7 @@ function start(context: WebGL2RenderingContext) {
       const depth = destinationTarget.copy(controls.target).project(camera).z;
       destinationTarget.set(cursor.x, cursor.y, depth).unproject(camera);
     }
+    destinationTarget.sub(controls.cursor).clampLength(0, panRadius).add(controls.cursor);
     destination.setFromVector3(offset.subVectors(camera.position, controls.target));
     if (hit) destination.radius = MathUtils.clamp(hit.distance, controls.minDistance, controls.maxDistance);
     destinationOffset.setFromSpherical(destination);

@@ -50,9 +50,11 @@ function captureSurface(renderer: WebGLRenderer, scene: Scene) {
   };
 }
 
+const airSpan = 112;
 const vertexShader = `
   uniform float seconds;
   uniform float height;
+  uniform float islandSize;
   attribute vec2 traits;
   attribute float settled;
   varying vec4 flake;
@@ -60,15 +62,32 @@ const vertexShader = `
   varying vec2 tilt;
 
   void main() {
-    vec4 view = modelViewMatrix * vec4(position, 1.);
-    float depth = -view.z;
     float seed = traits.y;
+    vec3 p = position;
+    float fade;
+    if (settled < 0.) {
+      // Tile open-air flakes in world space around a point ahead of the
+      // viewer. Fade before wrapping so panning never drags the snow along.
+      vec3 back = vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z);
+      vec3 centre = cameraPosition - 52. * back;
+      float wind = seconds * .47 + seed;
+      p += vec3(.72 * sin(wind), -seconds * (.96 + .32 * cos(seed * 3.)), .6 * cos(wind));
+      const float span = ${airSpan}.;
+      vec3 local = mod(p - centre + .5 * span, span) - .5 * span;
+      p = centre + local;
+      fade = 1. - smoothstep(.375 * span, .5 * span, length(local));
+      // Only the collision-aware flakes should land on the island.
+      fade *= smoothstep(islandSize + 2., islandSize + 9., length(p.xz));
+    } else {
+      fade = smoothstep(-53., -35., p.y) * (1. - smoothstep(42., 60., p.y));
+    }
+    vec4 view = modelViewMatrix * vec4(p, 1.);
+    float depth = -view.z;
     float flutter = sin(seconds * .86 + seed);
     float turn = seed + seconds * (.11 + .3 * sin(seed * 5.)) + flutter * .34;
     float gleam = pow(.5 + .5 * sin(seed * 17. + seconds * (1.1 + .52 * sin(seed))), 8.);
     float rest = smoothstep(.0, .13, settled);
     float landing = smoothstep(.0, .08, settled) * (1. - smoothstep(.08, .4, settled));
-    float fade = smoothstep(-53., -35., position.y) * (1. - smoothstep(42., 60., position.y));
     fade *= smoothstep(7., 28., depth) * (1. - smoothstep(.14, 1., settled));
     float pixels = height * projectionMatrix[1][1] / (2. * max(depth, 1.));
     float size = clamp(traits.x * pixels, 1.8, height * .029);
@@ -124,15 +143,16 @@ const fragmentShader = `
 export function createSnow(renderer: WebGLRenderer, scene: Scene) {
   const surface = captureSurface(renderer, scene);
   const random = randomSource(2412);
-  const count = 1512;
+  const count = 2100;
+  const total = count + 1500;
   const geometry = new BufferGeometry();
-  const positions = new Float32BufferAttribute(count * 3, 3).setUsage(DynamicDrawUsage);
-  const settled = new Float32BufferAttribute(count, 1).setUsage(DynamicDrawUsage);
-  const traits = new Float32BufferAttribute(count * 2, 2);
+  const positions = new Float32BufferAttribute(total * 3, 3).setUsage(DynamicDrawUsage);
+  const settled = new Float32BufferAttribute(total, 1).setUsage(DynamicDrawUsage);
+  const traits = new Float32BufferAttribute(total * 2, 2);
   geometry.setAttribute('position', positions);
   geometry.setAttribute('settled', settled);
   geometry.setAttribute('traits', traits);
-  const uniforms = { seconds: { value: 0 }, height: { value: 1 } };
+  const uniforms = { seconds: { value: 0 }, height: { value: 1 }, islandSize: { value: islandRadius } };
   const points = new Points(geometry, new ShaderMaterial({
     uniforms, vertexShader, fragmentShader, transparent: true, depthWrite: false,
   }));
@@ -144,7 +164,7 @@ export function createSnow(renderer: WebGLRenderer, scene: Scene) {
     const phase = random() * 2 * Math.PI;
     traits.setXY(i, size, phase);
     return {
-      radius: i < 198 ? islandRadius + 3 : 78,
+      radius: i < 280 ? islandRadius + 3 : 78,
       speed: (.66 + .74 * random()) * (1 - .32 * size),
       phase, sway: .38 + .46 * random(),
     };
@@ -159,6 +179,12 @@ export function createSnow(renderer: WebGLRenderer, scene: Scene) {
     settled.setX(i, 0);
   }
   for (let i = 0; i < count; i++) spawn(i, true);
+  // A negative rest time identifies the extra flakes animated entirely on the GPU.
+  for (let i = count; i < total; i++) {
+    positions.setXYZ(i, airSpan * random(), airSpan * random(), airSpan * random());
+    settled.setX(i, -1);
+    traits.setXY(i, .1 + .32 * random() ** 2, random() * Math.PI * 2);
+  }
 
   function update(delta: number, height: number) {
     uniforms.height.value = height;
@@ -193,6 +219,8 @@ export function createSnow(renderer: WebGLRenderer, scene: Scene) {
         positions.setXYZ(i, x, y, z);
       }
     }
+    positions.addUpdateRange(0, count * 3);
+    settled.addUpdateRange(0, count);
     positions.needsUpdate = settled.needsUpdate = true;
   }
   return { points, update };
