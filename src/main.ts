@@ -3,6 +3,7 @@ import {
   Scene, Spherical, SRGBColorSpace, TextureLoader, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createFinale } from './finale';
 import { createFireworks } from './fireworks';
 import { inviteWhale } from './invite';
 import { createIsland, islandRadius } from './island';
@@ -57,6 +58,7 @@ function start(context: WebGL2RenderingContext) {
   const swimmer = createWhale();
   const dust = createStardust();
   const fireworks = createFireworks();
+  const finale = createFinale();
   scene.add(snow.points, swimmer.whale, swimmer.bubbles, dust.sparks, fireworks.bursts);
 
   // A pinch may start with one finger on the moving speech bubble.
@@ -149,6 +151,8 @@ function start(context: WebGL2RenderingContext) {
   scene.traverse(object => {
     if (object instanceof Mesh && object !== swimmer.bubbles) solids.push(object);
   });
+  // The shader positions the spark strips. Their raw meshes aren't pick targets.
+  scene.add(finale.group);
   stage.addEventListener('dblclick', event => {
     if (!controls.enabled || event.button !== 0) return;
     stopMotion();
@@ -281,6 +285,7 @@ function start(context: WebGL2RenderingContext) {
     }
     dust.update(journey, elapsed, swimmer, star, canvas.height);
     fireworks.update(journey, elapsed, canvas.height);
+    finale.update(journey, elapsed, canvas.height, camera.aspect);
     renderer.render(scene, journey ? journey.frame(elapsed, camera, controls.target) : camera);
     invite(!!journey);
   });

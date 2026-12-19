@@ -7,7 +7,7 @@ const tau = Math.PI * 2;
 const ground = 2.22;
 const base = 3.7;
 const baseRadius = 10.5;
-const launchHeight = 17;
+const launchHeight = 21;
 const contactPitch = .27;
 const touchRadius = 3.25 * Math.cos(contactPitch) + .42;
 const touchHeight = 3.25 * Math.sin(contactPitch);
@@ -58,6 +58,7 @@ export class Journey {
   readonly touch: number;
   readonly launch: number;
   readonly apex: number;
+  readonly apexY: number;
   readonly lap: number;
   readonly land: number;
   readonly end: number;
@@ -92,7 +93,8 @@ export class Journey {
     this.spiral = new Spiral(this.side, this.contactY);
     this.touch = this.spiralStart + climbTime;
     this.launch = this.touch + 1.25;
-    this.apex = this.launch + 1.8;
+    this.apex = this.launch + 2.1;
+    this.apexY = this.contactY + touchHeight + launchHeight;
     this.lap = this.apex + 2;
     this.land = this.apex + 8.25;
     this.end = this.lap + 8;
@@ -114,13 +116,15 @@ export class Journey {
       : this.lapAngle + tau * turn - orbitAngle(time);
     const stroke = 1 - .67 * smoothstep(t, 0, .55) + .67 * smoothstep(t, this.spiralStart, this.spiralStart + 1.4);
     const gather = smoothstep(t, this.touch, this.launch - .15);
-    const release = smoothstep(t, this.apex - .38, this.apex + .24);
+    const release = smoothstep(t, this.apex - .12, this.apex + .32);
     const hug = gather * (1 - release);
     swimmer.update(time, lapPhase, stroke, hug);
     bubbles.visible = t >= this.end;
     const lift = clamp((t - this.launch) / (this.apex - this.launch), 0, 1);
     const fall = smoothstep(t, this.apex, this.land);
-    const rise = launchHeight * lift * lift * (2.45 - 1.45 * lift);
+    // Lift the star clear of the tree in the flippers, then ease to rest
+    // at the same instant the aerial shells reach their burst positions.
+    const rise = lerp(1.3 * gather, launchHeight, ease(lift));
     // Pivot around the star as the whale looks up, keeping the flippers
     // in place even while the body changes pitch.
     const carryPitch = lerp(.44, .68, smoothstep(lift, .04, .88));
@@ -198,13 +202,13 @@ export class Journey {
   // original zoom and viewing angle when returning to the island.
   frame(t: number, original: PerspectiveCamera, target: Vector3) {
     const settle = lerp(.45, this.spiralStart, smoothstep(original.position.distanceTo(target), 5, 60));
-    const blend = smoothstep(t, 0, settle) * (1 - smoothstep(t, this.end - 2.4, this.end));
+    const blend = smoothstep(t, 0, settle) * (1 - smoothstep(t, this.land, this.end));
     const up = smoothstep(t, this.touch - .8, this.apex + .42);
-    const down = smoothstep(t, this.lap - .2, this.end - 1);
+    const down = smoothstep(t, this.apex + 1.35, this.end - .6);
     const high = up * (1 - down);
-    const close = smoothstep(t, this.touch - 2.6, this.launch - .35) * (1 - smoothstep(t, this.launch + .4, this.lap));
+    const close = smoothstep(t, this.touch - 2.6, this.launch - .35) * (1 - smoothstep(t, this.launch + .15, this.apex));
     const width = 54 + 25 * smoothstep(t, this.apex - .55, this.lap);
-    const distance = lerp(Math.max(62 + 10 * up, width / original.aspect), Math.max(36, 28 / original.aspect), close);
+    const distance = lerp(Math.max(62 + 14 * up, width / original.aspect), Math.max(36, 28 / original.aspect), close);
     this.camera.copy(original);
     const offset = this.camera.position.sub(target);
     const view = this.view.setFromVector3(offset);
@@ -212,7 +216,7 @@ export class Journey {
     view.phi = lerp(view.phi, 1.47, blend);
     offset.setFromSpherical(view);
     const flight = smoothstep(t, this.launch, this.apex);
-    const y = lerp(13.25 + 15.5 * high, 24.6 + launchHeight * flight, close);
+    const y = lerp(13.25 + (launchHeight + 5.6) * high, 24.6 + launchHeight * flight, close);
     this.focus.set(0, y, 0).lerp(target, 1 - blend);
     offset.add(this.focus);
     this.camera.lookAt(this.focus);
