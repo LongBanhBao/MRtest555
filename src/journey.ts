@@ -96,8 +96,8 @@ export class Journey {
     this.apex = this.launch + 2.1;
     this.apexY = this.contactY + touchHeight + launchHeight;
     this.lap = this.apex + 2;
-    this.land = this.apex + 8.25;
-    this.end = this.lap + 8;
+    this.land = this.apex + 15;
+    this.end = this.land + 1.75;
     this.lapAngle = Math.atan2(Math.sin(this.side) / orbitX, Math.cos(this.side) / orbitZ);
     this.phase = this.lapAngle + tau - orbitAngle(time + this.end);
   }
@@ -111,7 +111,8 @@ export class Journey {
     const p = whale.position;
     const u = clamp((t - this.lap) / (this.end - this.lap), 0, 1);
     // Accelerate out of the turn, then match the normal orbit's 16s period.
-    const turn = u * u * (2.5 - 1.5 * u);
+    const terminal = (this.end - this.lap) / 16;
+    const turn = u * u * (3 - terminal + (terminal - 2) * u);
     const lapPhase = t >= this.end ? this.phase
       : this.lapAngle + tau * turn - orbitAngle(time);
     const stroke = 1 - .67 * smoothstep(t, 0, .55) + .67 * smoothstep(t, this.spiralStart, this.spiralStart + 1.4);
@@ -204,11 +205,12 @@ export class Journey {
     const settle = lerp(.45, this.spiralStart, smoothstep(original.position.distanceTo(target), 5, 60));
     const blend = smoothstep(t, 0, settle) * (1 - smoothstep(t, this.land, this.end));
     const up = smoothstep(t, this.touch - .8, this.apex + .42);
-    const down = smoothstep(t, this.apex + 1.35, this.end - .6);
+    const down = smoothstep(t, this.apex, this.land);
     const high = up * (1 - down);
     const close = smoothstep(t, this.touch - 2.6, this.launch - .35) * (1 - smoothstep(t, this.launch + .15, this.apex));
     const width = 54 + 25 * smoothstep(t, this.apex - .55, this.lap);
-    const distance = lerp(Math.max(62 + 14 * up, width / original.aspect), Math.max(36, 28 / original.aspect), close);
+    const extraRoom = smoothstep(t, this.apex, this.apex + 4) * (1 - smoothstep(t, this.land, this.end));
+    const distance = lerp(Math.max(62 + 14 * up + 24 * extraRoom, width / original.aspect), Math.max(36, 28 / original.aspect), close);
     this.camera.copy(original);
     const offset = this.camera.position.sub(target);
     const view = this.view.setFromVector3(offset);
@@ -216,7 +218,11 @@ export class Journey {
     view.phi = lerp(view.phi, 1.47, blend);
     offset.setFromSpherical(view);
     const flight = smoothstep(t, this.launch, this.apex);
-    const y = lerp(13.25 + (launchHeight + 5.6) * high, 24.6 + launchHeight * flight, close);
+    const finale = smoothstep(t, this.launch, this.apex) * (1 - smoothstep(t, this.land, this.end));
+    const phone = 1 - smoothstep(original.aspect, .77, .97);
+    const aim = this.apexY - launchHeight*down + distance * (.03 + .012*down + phone*.048*down);
+    const highView = lerp(13.25 + (launchHeight + 5.6) * high, aim, finale);
+    const y = lerp(highView, 24.6 + launchHeight * flight, close);
     this.focus.set(0, y, 0).lerp(target, 1 - blend);
     offset.add(this.focus);
     this.camera.lookAt(this.focus);

@@ -289,8 +289,8 @@ function start(context: WebGL2RenderingContext) {
     }
     dust.update(journey, elapsed, swimmer, star, canvas.height);
     fireworks.update(journey, elapsed, canvas.height);
-    finale.update(journey, elapsed, canvas.height, camera.aspect);
     const shot = show ? show.frame(elapsed, camera, controls.target) : camera;
+    finale.update(journey, elapsed, canvas.height, shot);
     if (show === boaShow && shot === camera) {
       swimmer.whale.visible = swimmer.bubbles.visible = true;
       if (elapsed >= boaShow.end) show = undefined;
