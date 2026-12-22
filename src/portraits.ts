@@ -1,101 +1,137 @@
 import {
-  BufferGeometry, Group, Points, ShaderMaterial, Uint16BufferAttribute, Uint8BufferAttribute, Vector3,
+  BufferAttribute, BufferGeometry, Group, Points, ShaderMaterial, Sphere, Vector3,
 } from 'three';
 import cloudUrl from './portraits.bin?url';
 
-// The only inputs are coordinates and individual emitter colours. Scatter
-// into a shell, settle into the silhouette, then break apart under gravity.
+// All passes use the same positions, flight paths and release times. During
+// the hold, fine overlapping grains carry the colour, with a more widely
+// spaced subset of pearl-like cores picking out the silhouette and folds.
 const vertexShader = `
   attribute vec4 pigment;
   uniform vec3 anchor, accent;
   uniform float age, height, ratio, rows, phase;
   varying vec3 light;
-  varying vec4 shape;
-
-  float hash(float v) {
-    return fract(52.982 * fract(v * .06711 + v * v * .005837));
-  }
+  varying vec3 shape;
 
   void main() {
     vec2 uv = position.xy;
     float seed = float(gl_VertexID) + 1.;
-    float a = fract(seed * .618034 + phase);
-    float b = hash(mod(seed, 919.) + phase);
-    float c = fract(seed * .75487766);
-    float fine = pigment.w;
-    float clock = age * 5.5;
-    float angle = 6.283185 * a;
-    float t = clamp((age - .026 * c) / .172, 0., 1.);
-    float gather = smoothstep(.19, 1., t);
-    float depart = smoothstep(.626 + .106*b + .08*(1.-uv.y), .99, age);
-    float lift = sin(3.1 * clock + phase) * .009;
-    float shell = (.29 + .32 * b) * (1. - exp(-7. * t));
-    float turn = angle + .51 * t;
-    vec3 spark = vec3(cos(turn), sin(turn), (c - .5) * 1.75) * shell;
-    vec3 target = vec3((uv.x - .5)*ratio, .5 - uv.y + lift, (c - .5) * .003);
-    float flutter = sin(5. * clock + 11. * uv.x + b * 2.);
-    float hem = smoothstep(.48, 1., uv.y);
-    target.x += hem * .018 * flutter;
-    target.y += hem * .014 * sin(4. * clock + uv.x * 18.);
-    // Loose sparks peel away from the hem throughout the hold.
-    float drift = fract(clock*.63 + a*71.);
-    float dust = step(.91,b) * smoothstep(.54,.79,uv.y) * (1.-fine);
-    target.xy += dust * drift * vec2(.088*flutter + .115*(c-.5), -.2*drift);
-    vec3 p = mix(spark, target, gather);
-    p += vec3((b-.5)*.91 + .14*flutter, .14*c - (.81 + b)*depart, .6*c - .3)*depart;
-    p.z += .055 * (1.-length(uv-.5));
-    vec3 world = vec3(anchor.xy, 0.) + p * anchor.z;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(world,1.);
+    vec3 rnd = fract(seed * vec3(.61803399,.75487767,.5698403) + phase);
+    float edge = pigment.a;
+    float clock = 5.5 * age;
+    float pulse = .5 + .5 * sin(clock * (4. + 3.*rnd.x) + rnd.y*92.);
+    float sweep = sin(13.*uv.y + 6.*uv.x - clock*3.4 + phase);
+    float glint = pow(pulse, 7.) * (.48 + .52*sweep);
+    // Let the points settle before their colour comes in. On release,
+    // return to incandescent sparks before the individual paths diverge.
+    float cue = .012*sin(phase);
+    float start = .027*rnd.z + cue;
+    float t = clamp((age - start) / .165, 0., 1.);
+    float gather = smoothstep(.21, 1., t);
+    float release = .748 + cue + .052*rnd.y + .023*sin(phase+uv.x*6.+uv.y*5.);
+    float depart = smoothstep(release, 1., age);
+    float hold = smoothstep(.18,.248,age-cue) * (1.-smoothstep(.665,.746,age-cue));
+    float focus = smoothstep(.115,.195,age-cue) * (1.-smoothstep(.73,.82,age-cue));
+    float fade = smoothstep(0., .085, age) * (1.-smoothstep(.79+.13*rnd.x, 1., age));
 
-    float shimmer = .5 + .5 * sin(clock * (5. + 3.*a) + c*97.);
-    float fill = smoothstep(.75, 1., gather) * (1. - smoothstep(0., .12, depart));
-    float flash = pow(shimmer, 9.) * (1.-fine) * smoothstep(.75,1.,b);
-    float twinkle = mix(.65 + shimmer*.42, .98, fine) + flash;
-    float fade = smoothstep(.003, .065, age) * (1.-smoothstep(.77 + .16*a, 1., age));
-    fade *= mix(.19, 1., max(gather,depart));
-    fade *= 1. - fill * dust * smoothstep(.62,1.,drift);
-    // Dense, small beads around the eyes preserve contrast on narrow screens.
-    float spacing = height * anchor.z / rows;
-    float size = spacing * mix(1.65, 1.14, fine) * (1. - .44 * dust * fill);
-    float flare = step(.976, a) * (1.-fine) * pow(shimmer, 6.);
-    size *= 1. + flare*3.2 + .15*shimmer;
-    gl_PointSize = max(1.6, size * mix(.69, 1., fill));
-    vec3 color = pigment.rgb;
-    float luma = dot(color, vec3(.27,.62,.11));
-    color = max(vec3(0.), (color-.5)*1.18+.45);
-    color = mix(color, color*accent*1.07, (.11 + .61*hem)*(1.-fine));
-    color += accent * (.054 + .054*hem) * (1.-fine);
-    color += vec3(.052,.055,.074) * (1.-luma);
-    vec3 fire = mix(accent, vec3(1.,.87,.56), c*c);
-    color = mix(color, fire, dust);
-    light = mix(fire*1.32, color, fill) * twinkle;
-    light += fire * (flash * .46 + flare);
-    shape = vec4(fade, fine * fill, flare, mix(.74, 1., fill));
-    #ifdef HALO
-      // Pool a small subset of the embers into a soft aureole. Keep it
-      // behind the sharp cores so the radiance never washes out the eyes.
-      gl_PointSize = max(2., height * anchor.z * .19);
-      light = mix(accent,vec3(1.,.87,.6),.26*c);
-      shape.x *= .296 * (1.-.82*fine);
+    // The burst turns in depth before folding onto a gently convex surface.
+    float turn = 6.283185*rnd.x + .63*t;
+    float shell = (.24 + .38*rnd.y) * (1.-exp(-6.*t));
+    vec3 spark = vec3(cos(turn), sin(turn), (rnd.z-.5)*1.5) * shell;
+    vec2 xy = vec2((uv.x-.5)*ratio, .5-uv.y);
+    vec3 target = vec3(xy, .016 - .10*dot(xy,xy) + .006*(rnd.z-.5));
+    target.xy += .006*vec2(cos(clock*1.24+phase), sin(clock*1.6+phase));
+    vec3 p = mix(spark,target,gather);
+    float wind = sin(phase + clock*2. + uv.y*6.);
+    p += vec3((rnd.x-.5)*.7 + .18*wind, .3*rnd.z-(.71+rnd.y)*depart, rnd.z-.5)*depart;
+
+    // Feather only where the original cutout meets the frame. Keep the
+    // hands, neckline and full length of the veil intact until release.
+    float hem = uv.y + .036*sin(uv.x*7.4+phase) + .21*abs(uv.x-.5);
+    float skirt = 1.-smoothstep(.79,1.04,hem);
+    float crop = smoothstep(0.,.134,min(uv.x,1.-uv.x)) * (1.-smoothstep(.94,1.,uv.y));
+    float mask = skirt*crop;
+    float spacing = height*anchor.z/rows;
+    vec3 rgb = pigment.rgb;
+    float luma = dot(rgb,vec3(.26,.64,.10));
+    vec3 ice = mix(vec3(.62,.76,1.),accent,.54);
+    vec3 pearl = mix(ice,vec3(1.,.92,.74),rnd.z*rnd.z);
+    vec3 fire = mix(accent,vec3(1.,.81,.47),rnd.z*rnd.z);
+    #ifdef DUST
+      // Emit a thin train of gold or ice from the sampled outline. The
+      // cropped edges trail further, so a veil or sleeve tapers into sparks.
+      float flight = fract(rnd.z + age*(1.4+.9*rnd.x));
+      float stream = .11+.65*(1.-mask)+.13*uv.y;
+      float side = sign(xy.x);
+      vec3 flow = vec3(side*(.17 + .17*rnd.x)+.11*wind, .08*(rnd.y-.32)-.41*flight, .24*(rnd.z-.5));
+      flow.x += .096*sin(uv.y*11.+phase+clock*1.32+flight*3.);
+      p = target + flight*stream*flow;
+      float glimmer = pow(pulse,4.);
+      float bright = smoothstep(0.,.09,flight)*(1.-smoothstep(.16,.98,flight));
+      float strength = bright * hold * (.16+.81*glimmer) * (1.-.51*mask);
+      light = mix(fire,vec3(1.,.96,.82),glimmer*.64);
+      gl_PointSize = clamp(height*anchor.z*.012,2.7,6.2) * (.8+.69*glimmer);
+      shape = vec3(strength,3.8,.48*glimmer);
+    #elif defined(BEAD)
+      // Tiny neutral cores on skin, pearl and ice along lace and hair.
+      // Vary the reflectance continuously rather than along a face mask.
+      float rim = smoothstep(.57,1.,edge);
+      float energy = .13 + .43*smoothstep(.23,.92,luma) + edge*.39 + rim*.32;
+      float flash = smoothstep(.952,1.,rnd.x)*glint*(.15+.55*edge+.5*rim);
+      float shine = (.59+.48*rnd.z+.49*glint)*energy;
+      float diameter = clamp(spacing*.714,.83,2.2) * (.73+.415*rnd.y+edge*.37);
+      float twinkle = 1.+.45*glint+.15*edge+.19*rim;
+      float opacity = mix(.30+.63*pow(pulse,4.), shine, hold);
+      opacity += (focus-hold)*.32;
+      float silhouette = smoothstep(.3,.98,gather)*(1.-smoothstep(.08,.4,depart));
+      opacity *= fade * mix(1.,pow(mask,.68),silhouette);
+      float size = max(.91,diameter * mix(1.2,twinkle,hold));
+      float rays = flash * hold;
+      gl_PointSize = size * (3.65 + rays*13.);
+      light = mix(fire, mix(vec3(1.,.975,.95),pearl,.26+.58*edge),hold);
+      shape = vec3(opacity,gl_PointSize/size,rays);
+    #elif defined(HALO)
+      gl_PointSize = max(4.,height*anchor.z*(.072+.085*rnd.y));
+      light = mix(fire,pearl,hold);
+      shape = vec3(fade*(.014+.125*edge+.063*glint)*mix(1.,mask,hold),0.,0.);
+    #else
+      // Soft colour grading leaves headroom for the white cores on
+      // pale surfaces and preserves the warm reflected light on skin.
+      vec3 color = max(vec3(0.), (rgb-.115)*.963 + (rgb-luma)*.44);
+      float bounce = smoothstep(.318,.65,uv.y+.65*abs(uv.x-.5));
+      float silk = smoothstep(.52,.97,luma)*(1.-smoothstep(-.08,.19,rgb.r-rgb.g))*bounce;
+      color *= vec3(.966,.89,.911);
+      color *= mix(vec3(1.),vec3(.58,.67,.85)+.18*ice,silk);
+      color += vec3(.022,.024,.046) * (1.-luma) + ice*edge*.125;
+      light = color * (.94+.069*pulse+.029*sweep);
+      gl_PointSize = max(2.,spacing*2.9);
+      shape = vec3(fade * hold * hold * pow(mask,1.58),0.,0.);
     #endif
+    vec3 world = vec3(anchor.xy,0.) + anchor.z*p;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(world,1.);
   }
 `;
 
 const fragmentShader = `
   varying vec3 light;
-  varying vec4 shape;
+  varying vec3 shape;
+
   void main() {
-    vec2 p = abs(gl_PointCoord-.5) * 2.;
-    float d2 = dot(p,p);
-    #ifdef HALO
-      gl_FragColor = vec4(light * shape.x * exp(-4.*d2), 0.);
-      return;
+    vec2 p = abs(gl_PointCoord-.5)*2.;
+    float r2 = dot(p,p);
+    #if defined(BEAD) || defined(DUST)
+      vec2 d = p * (.5*shape.y);
+      float rr = dot(d,d);
+      float core = 1.34*exp(-3.86*rr) + .07*exp(-.88*rr);
+      float ray = shape.z*exp(-7.*min(d.x,d.y)-.64*max(d.x,d.y));
+      float brightness = (core+ray*1.9)*shape.x;
+      gl_FragColor = vec4(light*brightness, .48*brightness);
+    #elif defined(HALO)
+      gl_FragColor = vec4(light*shape.x*exp(-4.5*r2),0.);
+    #else
+      float alpha = shape.x * (1.-smoothstep(.055,.96,r2));
+      gl_FragColor = vec4(light * alpha, alpha);
     #endif
-    float core = mix(exp(-2.94*d2), 1.-smoothstep(.32,1.,d2), shape.y);
-    float ray = shape.z * exp(-10.*min(p.x,p.y) - 1.5*max(p.x,p.y));
-    float alpha = min(1., core * 1.32 + ray) * shape.x;
-    vec3 color = light * (alpha + .73 * ray * shape.x);
-    gl_FragColor = vec4(color, alpha * shape.w);
   }
 `;
 
@@ -104,66 +140,89 @@ export interface Portrait {
   accent: Vector3;
 }
 
-// Records are stored in C1–5, B1–9, A1–11 order. Each contains a header,
-// normalized XY positions, then RGBA (the fourth byte selects fine points).
+// Each record has a four-float header followed by normalized XY positions
+// and RGB + contour strength. Pinpoints share the start of the colour buffer.
 export function loadPortraits(waves: Portrait[][]) {
   const group = new Group();
-  const clouds = waves.map(() => new Group());
-  group.add(...clouds);
   const clocks = waves.map(() => ({ value: 0 }));
+  const clouds = waves.map(() => new Group());
+  const layers = waves.map(() => [] as {
+    anchor: Vector3; figure: Points<BufferGeometry,ShaderMaterial>; beadsLayer: Points; dust: Points;
+  }[]);
+  group.add(...clouds);
   const height = { value: 1 };
   async function load() {
     const url = new URL(cloudUrl, document.baseURI);
-    url.searchParams.set('v', '1');
+    url.searchParams.set('v', '2');
     const response = await fetch(url);
     if (response.status !== 200) throw new Error('Unable to load portrait particles');
     const data = await response.arrayBuffer();
     let offset = 0;
     waves.forEach((portraits, wave) => {
       portraits.forEach(({ anchor, accent }, i) => {
-        const [count, ratio, rows] = new Float32Array(data, offset, 3);
-        offset += 12;
-        const xy = new Uint16Array(data, offset, count * 2);
-        const positions = new Uint16BufferAttribute(count * 3, 3, true);
-        for (let k = 0; k < count; k++) {
-          positions.array[3*k] = xy[2*k];
-          positions.array[3*k+1] = xy[2*k+1];
-        }
+        const [count, ratio, rows, beads] = new Float32Array(data, offset, 4);
+        offset += 16;
+        const xy = new BufferAttribute(new Uint16Array(data,offset,2*count),2,true);
         offset += 4 * count;
-        const geometry = new BufferGeometry();
-        geometry.setAttribute('position', positions);
-        geometry.setAttribute('pigment', new Uint8BufferAttribute(new Uint8Array(data,offset,4*count),4,true));
+        const pigment = new BufferAttribute(new Uint8Array(data,offset,4*count),4,true);
         offset += 4 * count;
         const uniforms = {
           anchor: { value: anchor }, accent: { value: accent }, age: clocks[wave], height,
           phase: { value: i*2.4 }, ratio: { value: ratio }, rows: { value: rows },
         };
-        const points = new Points(geometry, new ShaderMaterial({
-          uniforms, vertexShader, fragmentShader, transparent: true, depthWrite: false, premultipliedAlpha: true,
-        }));
-        points.frustumCulled = false;
-        points.renderOrder = -1;
-        const halos = new BufferGeometry();
-        halos.setAttribute('position', positions);
-        halos.setAttribute('pigment', geometry.getAttribute('pigment'));
-        halos.setIndex(Array.from({length: Math.floor(count / 43)}, (_, k) => k * 43));
-        const glow = new Points(halos, new ShaderMaterial({
-          uniforms, vertexShader, fragmentShader, defines: { HALO: 1 },
-          transparent: true, depthWrite: false, premultipliedAlpha: true,
-        }));
-        glow.frustumCulled = false;
+        function layer(pass: 'GRAIN' | 'BEAD' | 'HALO' | 'DUST') {
+          const geometry = new BufferGeometry();
+          // The shader projects these two-component samples into 3D.
+          geometry.boundingSphere = new Sphere(new Vector3(), 2);
+          geometry.setAttribute('position', xy);
+          geometry.setAttribute('pigment', pigment);
+          if (pass === 'DUST') {
+            const outline = [];
+            for (let j = 0; j < beads; j++) {
+              const u = xy.getX(j), v = xy.getY(j);
+              if (pigment.getW(j) > .9 || v > .785 || u < .098 || u > .902) outline.push(j);
+            }
+            geometry.setIndex(outline);
+          }
+          if (pass === 'BEAD') geometry.setDrawRange(0,beads);
+          if (pass === 'HALO') geometry.setIndex(Array.from({length: Math.floor(beads/11)}, (_,k) => k*11));
+          const points = new Points(geometry, new ShaderMaterial({
+            uniforms, vertexShader, fragmentShader, defines: { [pass]: 1 },
+            transparent: true, depthWrite: false, premultipliedAlpha: true,
+          }));
+          points.frustumCulled = false;
+          return points;
+        }
+        const figure = layer('GRAIN');
+        const beadsLayer = layer('BEAD');
+        const glow = layer('HALO');
         glow.renderOrder = -3;
-        points.add(glow);
-        clouds[wave].add(points);
+        const dust = layer('DUST');
+        dust.renderOrder = -2.1;
+        figure.add(beadsLayer, glow, dust);
+        layers[wave].push({ anchor, figure, beadsLayer, dust });
+        clouds[wave].add(figure);
       });
     });
+    sort();
   }
-  // Loading is independent of scene setup. A failed request cannot blank the island.
+  // Larger foreground figures overlap the sparks of the more distant ones.
+  function sort() {
+    layers.forEach(wave => wave.forEach(({anchor, figure, beadsLayer}) => {
+      figure.renderOrder = -1.9 + anchor.z;
+      beadsLayer.renderOrder = figure.renderOrder + .001;
+    }));
+  }
   void load().catch(error => console.warn(error));
   function update(wave: number, age: number, pixels: number) {
     clouds[wave].visible = age > 0 && age < 1;
+    if (clouds[wave].visible) {
+      for (const {figure, dust} of layers[wave]) {
+        figure.material.visible = dust.visible = age > .165 && age < .76;
+      }
+    }
     clocks[wave].value = age;
     height.value = pixels;
   }
-  return { group, update };
+  return { group, update, sort };
 }

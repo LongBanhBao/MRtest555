@@ -2,55 +2,58 @@ import { Group, MathUtils, Vector3, type PerspectiveCamera } from 'three';
 import { comets, split } from './comets';
 import type { Journey } from './journey';
 import { loadPortraits, type Portrait } from './portraits';
+import { starTrails } from './star-trails';
 
-// Each entry is [horizontal centre, vertical centre, height]. The opening
-// arch frames the star, then the two wings descend with it. Heights refer
-// to the viewport height; scaling both axes together preserves proportions.
+// Slots are [centre x, centre y, height], in C1–5, B1–9, A1–11 order.
+// Keep the star's descent clear. Give the bride the foreground on the
+// left, then move the focus to the white winter hoods on the right.
 type Slot = [number, number, number];
 const wide: Slot[][] = [
   [
-    [.125,.541,.389], [.312,.313,.445], [.5,.228,.392],
-    [.688,.313,.445], [.875,.539,.454],
+    [.131,.607,.449], [.317,.332,.487], [.494,.252,.443],
+    [.691,.327,.502], [.877,.606,.54],
   ],
   [
-    [.106,.31,.375], [.297,.237,.36], [.5,.216,.368], [.698,.245,.364], [.887,.315,.37],
-    [.125,.701,.382], [.323,.624,.375], [.677,.624,.369], [.875,.701,.382],
+    [.166,.44,.672], [.838,.743,.404], [.606,.208,.268],
+    [.333,.216,.36], [.356,.673,.352], [.917,.227,.284],
+    [.761,.345,.455], [.481,.283,.296], [.634,.634,.407],
   ],
   [
-    [.112,.284,.353], [.303,.222,.356], [.5,.204,.352], [.697,.225,.318], [.888,.282,.364],
-    [.086,.696,.297], [.239,.604,.327], [.385,.674,.307],
-    [.615,.674,.288], [.766,.604,.302], [.914,.697,.318],
+    [.651,.759,.316], [.584,.47,.242], [.302,.383,.411], [.211,.159,.234],
+    [.334,.733,.29], [.912,.204,.292], [.092,.317,.362], [.149,.692,.395],
+    [.737,.27,.463], [.858,.704,.473], [.477,.243,.41],
   ],
 ];
 const square: Slot[][] = [
   [
-    [.19,.344,.338], [.202,.813,.296], [.5,.217,.355], [.798,.813,.296], [.81,.344,.355],
+    [.21,.332,.393], [.222,.752,.385], [.51,.232,.387],
+    [.786,.744,.35], [.795,.314,.387],
   ],
   [
-    [.176,.2,.305], [.5,.166,.274], [.82,.2,.309],
-    [.13,.53,.27], [.356,.431,.26], [.644,.43,.275], [.87,.526,.275],
-    [.268,.767,.318], [.732,.767,.31],
+    [.187,.265,.422], [.621,.396,.229], [.67,.142,.221],
+    [.457,.185,.287], [.865,.331,.276], [.131,.627,.245],
+    [.778,.679,.417], [.398,.457,.216], [.322,.767,.261],
   ],
   [
-    [.18,.19,.291], [.5,.158,.271], [.82,.19,.291],
-    [.146,.491,.234], [.372,.424,.247], [.628,.424,.244], [.85,.503,.253],
-    [.134,.788,.245], [.35,.697,.222], [.65,.701,.236], [.86,.795,.251],
+    [.672,.768,.225], [.62,.508,.214], [.32,.363,.253], [.235,.14,.202],
+    [.341,.715,.184], [.441,.151,.222], [.118,.313,.265], [.163,.61,.309],
+    [.741,.229,.378], [.852,.625,.323], [.47,.416,.198],
   ],
 ];
 const tall: Slot[][] = [
   [
-    [.24,.363,.205], [.219,.789,.229], [.5,.143,.223], [.781,.789,.231], [.766,.357,.215],
+    [.239,.368,.215], [.226,.763,.252], [.504,.146,.237],
+    [.772,.761,.26], [.767,.404,.248],
   ],
   [
-    [.184,.144,.164], [.5,.108,.159], [.816,.144,.167],
-    [.178,.341,.181], [.822,.341,.178], [.201,.53,.179], [.799,.53,.184],
-    [.195,.794,.188], [.805,.794,.203],
+    [.248,.187,.268], [.205,.765,.205], [.838,.294,.177],
+    [.601,.15,.169], [.187,.534,.182], [.855,.098,.14],
+    [.796,.534,.213], [.441,.419,.168], [.787,.796,.186],
   ],
   [
-    [.178,.133,.144], [.5,.109,.171], [.822,.137,.167],
-    [.171,.31,.142], [.5,.272,.151], [.829,.317,.166],
-    [.18,.494,.184], [.5,.449,.17], [.82,.496,.153],
-    [.184,.683,.174], [.816,.683,.184],
+    [.803,.791,.155], [.808,.625,.141], [.435,.36,.177], [.346,.2,.121],
+    [.227,.516,.156], [.176,.112,.168], [.148,.315,.169], [.182,.687,.181],
+    [.663,.137,.217], [.839,.335,.18], [.656,.496,.163],
   ],
 ];
 
@@ -64,21 +67,23 @@ function arrange(waves: Portrait[][], aspect: number) {
   }));
 }
 
-export function createFinale() {
+export function createFinale(star: Group) {
   const group = new Group();
-  const amber = [1,.53,.06], frost = [.29,.85,1], jade = [.12,1,.68], blue = [.14,.43,1];
+  const amber = [1,.675,.265], frost = [.29,.77,1], jade = [.18,1,.76], blue = [.33,.44,1];
   const palette = [
     [frost, amber, frost, amber, frost],
-    [amber, blue, jade, blue, amber, frost, amber, amber, frost],
-    [blue, jade, amber, jade, blue, amber, frost, amber, amber, frost, amber],
+    [frost, amber, frost, blue, amber, jade, amber, blue, frost],
+    [amber, amber, frost, jade, blue, amber, frost, amber, frost, blue, amber],
   ];
   const waves = palette.map(colors => colors.map(rgb => ({
     anchor: new Vector3(), accent: new Vector3().fromArray(rgb),
   })));
   const portraits = loadPortraits(waves);
+  const trails = starTrails();
+  const tip = new Vector3();
   const launch = comets(waves[0], [], true);
   const shells = waves.map((wave,i) => comets(wave, waves[i+1] ?? []));
-  group.add(launch.mesh, ...shells.map(shell => shell.mesh), portraits.group);
+  group.add(launch.mesh, ...shells.map(shell => shell.mesh), portraits.group, trails.sparks);
   group.visible = false;
   let aspect = 0;
 
@@ -88,6 +93,7 @@ export function createFinale() {
     if (aspect !== camera.aspect) {
       aspect = camera.aspect;
       arrange(waves, aspect);
+      portraits.sort();
       for (const shell of shells) shell.link();
     }
     // A depth layer behind the tree. One local unit is a full frustum
@@ -101,6 +107,10 @@ export function createFinale() {
     // The next shell ignites at 86% of the preceding shell's life.
     // The third cloud's last ember expires exactly at the star's landing.
     const time = (t - journey.apex) / (journey.land - journey.apex) * (1 + 2*split);
+    const wave = MathUtils.clamp(Math.floor(time/split), 0, 2);
+    camera.updateMatrixWorld();
+    star.getWorldPosition(tip).project(camera);
+    trails.update(wave, time-wave*split, tip.y/2, aspect, height);
     shells.forEach((shell,i) => {
       const age = time - i*split;
       shell.update(age,height);

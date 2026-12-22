@@ -60,7 +60,7 @@ function start(context: WebGL2RenderingContext) {
   const swimmer = createWhale();
   const dust = createStardust();
   const fireworks = createFireworks();
-  const finale = createFinale();
+  const finale = createFinale(star);
   scene.add(snow.points, swimmer.whale, swimmer.bubbles, dust.sparks, fireworks.bursts);
 
   // A pinch may start with one finger on the moving speech bubble.
