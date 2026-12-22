@@ -11,7 +11,7 @@ const columns = 320;
 export const islandRadius = 17.8;
 const depth = 18;
 
-function rim(angle: number) {
+export function rim(angle: number) {
   return islandRadius + 0.52 * Math.sin(3 * angle + 0.5) + 0.34 * Math.sin(7 * angle)
     + 0.22 * Math.cos(11 * angle) + 0.14 * Math.sin(23 * angle) + 0.06 * Math.cos(53 * angle);
 }

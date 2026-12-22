@@ -2,6 +2,7 @@ import {
   BufferGeometry, DoubleSide, Float32BufferAttribute, Group,
   Mesh, MeshBasicMaterial, Vector3,
 } from 'three';
+import { createBoa } from './boa';
 import { baubles, topper, type Ornament } from './decorations';
 import { FairyLights } from './lights';
 import { createNeedles, variants } from './needles';
@@ -98,7 +99,8 @@ export function createTree() {
   const palette = [0xd80916, 0xffbd43, 0x9e0317, 0xffdb92, 0xf21620];
   const crown = new Group();
   crown.position.y = crownLift;
-  tree.add(createTrunk(crownLift + 21), crown);
+  const boa = createBoa();
+  tree.add(createTrunk(crownLift + 21), boa.root, crown);
 
   function branch(angle: number, height: number, reach: number) {
     const size = .58 + .09 * reach;
@@ -175,5 +177,5 @@ export function createTree() {
   const starLights = new FairyLights();
   const star = topper(starLights);
   crown.add(leaves.mesh(), baubles(ornaments), star, lights.create(), lights.garland(hooks));
-  return { tree, lights, star, starLights };
+  return { tree, lights, star, starLights, boa };
 }

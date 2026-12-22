@@ -64,7 +64,7 @@ button:focus-visible { outline: 2px solid white; }
 button[aria-pressed="true"] .plus { display: none; }
 svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
-#whale-invite {
+#whale-invite, #boa-invite {
   position: absolute;
   left: 0;
   top: 0;
@@ -83,7 +83,16 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; strok
   will-change: transform;
 }
 
-#whale-invite::after {
+#boa-invite {
+  height: 31px;
+  padding: 0 13px;
+  font-size: 12px;
+  background: linear-gradient(150deg, #48516dba, #191d37d9);
+  color: #fff6df;
+  border-color: #ffeac499;
+}
+
+#whale-invite::after, #boa-invite::after {
   content: "";
   position: absolute;
   left: var(--tail);
@@ -97,7 +106,12 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; strok
   border-bottom-right-radius: 3px;
 }
 
-#whale-invite.below::after {
+#boa-invite::after {
+  background: #26283f;
+  border-color: #ffeac499;
+}
+
+#whale-invite.below::after, #boa-invite.below::after {
   top: -6px;
   transform: translateX(-50%) rotate(225deg);
 }
@@ -105,6 +119,31 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; strok
 #whale-invite:is(:hover, :focus-visible) {
   background: linear-gradient(150deg, #419dd5bc, #103d71df);
   border-color: #ddfbff;
+}
+
+#boa-invite:is(:hover, :focus-visible) {
+  background: linear-gradient(150deg, #605675e0, #29213d);
+  border-color: #ffefc9;
+}
+
+#cry, #curtain {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#curtain { background: #06132f; opacity: 0; }
+
+#cry span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: #fff9e5;
+  font: italic 1000 40px/1 system-ui, sans-serif;
+  -webkit-text-stroke: 4px #132344;
+  paint-order: stroke fill;
+  text-shadow: 0 4px 0 #17284b, 0 0 16px #ffe8aeab;
 }
 
 #error, noscript {

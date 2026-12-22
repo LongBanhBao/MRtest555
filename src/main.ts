@@ -3,9 +3,10 @@ import {
   Scene, Spherical, SRGBColorSpace, TextureLoader, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createBoaShow } from './boa-show';
 import { createFinale } from './finale';
 import { createFireworks } from './fireworks';
-import { inviteWhale } from './invite';
+import { inviteCharacters } from './invite';
 import { createIsland, islandRadius } from './island';
 import { Journey } from './journey';
 import { createSnow } from './snow';
@@ -46,7 +47,8 @@ function start(context: WebGL2RenderingContext) {
     sky.offset.set((1 - sky.repeat.x) / 2, (1 - sky.repeat.y) / 2);
   }
   const camera = new PerspectiveCamera(32, 1, .2, 600);
-  const { tree, lights, star, starLights } = createTree();
+  const { tree, lights, star, starLights, boa } = createTree();
+  const boaShow = createBoaShow(boa);
   const moon = new DirectionalLight(0xc3edff, 2.85);
   moon.position.set(-10, 13, 6);
   const gold = new DirectionalLight(0xffca77, 2.25);
@@ -215,7 +217,8 @@ function start(context: WebGL2RenderingContext) {
   let swimTime = 0;
   let phase = 0;
   let elapsed = 0;
-  let journey: Journey | undefined;
+  // Only one show owns the camera and input at any time.
+  let show: Journey | typeof boaShow | undefined;
   function lockShow(playing: boolean) {
     controls.enabled = !playing;
     toolbar.hidden = playing;
@@ -223,10 +226,11 @@ function start(context: WebGL2RenderingContext) {
     canvas.classList.toggle('playing', playing);
     for (const button of [focus, reset, fullscreen]) button.disabled = playing;
   }
-  const invite = inviteWhale(stage, camera, swimmer, () => {
-    if (journey) return;
+  const invite = inviteCharacters(stage, camera, swimmer, boa, character => {
+    if (show) return;
     stopMotion();
-    journey = new Journey(swimmer, star, controls.getAzimuthalAngle(), swimTime);
+    show = character === 'boa' ? boaShow : new Journey(swimmer, star, controls.getAzimuthalAngle(), swimTime);
+    if (show === boaShow) swimmer.whale.visible = swimmer.bubbles.visible = false;
     lockShow(true);
     elapsed = 0;
     dirty = true;
@@ -238,9 +242,9 @@ function start(context: WebGL2RenderingContext) {
     dirty = true;
   });
   renderer.setAnimationLoop(now => {
-    const delta = Math.min(now - lastFrame, journey && elapsed > 0 ? 200 : 80);
-    // Give the fast spiral up to 60 fps, keeping the idle scene at 30 fps.
-    if (!moving && !dirty && (journey ? delta < 15 : motion.matches || delta < 32)) return;
+    const delta = Math.min(now - lastFrame, show && elapsed > 0 ? 200 : 80);
+    // Give both performances up to 60 fps, keeping the idle scene at 30 fps.
+    if (!moving && !dirty && (show ? delta < 15 : motion.matches || delta < 32)) return;
     lastFrame = now;
     dirty = false;
     if (moving) {
@@ -271,23 +275,29 @@ function start(context: WebGL2RenderingContext) {
     lights.update(seconds, canvas.height);
     starLights.update(seconds, canvas.height);
     snow.update(motion.matches ? 0 : delta * .001, canvas.height);
-    if (!motion.matches || journey) swimTime += delta * .001;
+    if (show) elapsed += delta * .001;
+    if (show !== boaShow && (!motion.matches || show)) swimTime += delta * .001;
+    let journey = show instanceof Journey ? show : undefined;
     if (journey) {
-      elapsed += delta * .001;
       journey.pose(elapsed, swimTime, swimmer, star);
       if (elapsed >= journey.end) {
         phase = journey.phase;
-        journey = undefined;
-        lockShow(false);
+        show = journey = undefined;
       }
-    } else {
+    } else if (!show) {
       swimmer.update(swimTime, phase);
     }
     dust.update(journey, elapsed, swimmer, star, canvas.height);
     fireworks.update(journey, elapsed, canvas.height);
     finale.update(journey, elapsed, canvas.height, camera.aspect);
-    renderer.render(scene, journey ? journey.frame(elapsed, camera, controls.target) : camera);
-    invite(!!journey);
+    const shot = show ? show.frame(elapsed, camera, controls.target) : camera;
+    if (show === boaShow && shot === camera) {
+      swimmer.whale.visible = swimmer.bubbles.visible = true;
+      if (elapsed >= boaShow.end) show = undefined;
+    }
+    if (!show && !controls.enabled) lockShow(false);
+    renderer.render(scene, shot);
+    invite(!!show);
   });
 }
 

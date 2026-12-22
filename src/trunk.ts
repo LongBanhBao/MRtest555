@@ -126,8 +126,12 @@ export function createTrunk(height: number) {
     const a = tau * (i + random() * .42) / 9;
     const length = 4.32 + random() * 2.35;
     const bend = (random() - .5) * .66;
-    const at = (r: number, y: number, turn = 0) =>
-      new Vector3(Math.cos(a + turn)*r, y, Math.sin(a + turn)*r);
+    // Let the front pair curve around Boà's seat, keeping the tips in place.
+    const clearance = i === 2 ? -.2 : i === 3 ? .235 : 0;
+    const at = (r: number, y: number, turn = 0) => {
+      const angle = a + turn + clearance * Math.max(0, Math.min(1, 3.5 - r));
+      return new Vector3(Math.cos(angle)*r, y, Math.sin(angle)*r);
+    };
     const knee = at(length * .49, .07 + .16 * random(), bend);
     root([
       at(.31, 1.42), at(.97, .68), at(1.79, .21, bend*.38), knee,
