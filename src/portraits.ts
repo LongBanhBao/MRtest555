@@ -21,7 +21,7 @@ const vertexShader = `
     float clock = 5.5 * age;
     float pulse = .5 + .5 * sin(clock * (4. + 3.*rnd.x) + rnd.y*92.);
     float sweep = sin(13.*uv.y + 6.*uv.x - clock*3.4 + phase);
-    float glint = pow(pulse, 7.) * (.48 + .52*sweep);
+    float glint = pow(pulse, 7.) * (.5 + .5*sweep);
     // Let the points settle before their colour comes in. On release,
     // return to incandescent sparks before the individual paths diverge.
     float cue = .012*sin(phase);
@@ -57,6 +57,15 @@ const vertexShader = `
     vec3 ice = mix(vec3(.62,.76,1.),accent,.54);
     vec3 pearl = mix(ice,vec3(1.,.92,.74),rnd.z*rnd.z);
     vec3 fire = mix(accent,vec3(1.,.81,.47),rnd.z*rnd.z);
+    #if defined(BEAD) || defined(HALO)
+      // Keep the fine stippling across the whole figure. Reserve the
+      // stronger reflections for the outline, veil and lower garment.
+      float rim = smoothstep(.57,1.,edge);
+      float cloth = smoothstep(.39,.65,uv.y+.56*abs(uv.x-.5));
+      float skin = smoothstep(.016,.105,rgb.r-rgb.g)*smoothstep(.46,.73,luma);
+      float reflectance = max(rim,cloth)*(1.-.82*skin);
+      float glimmer = pow(pulse,6.)*(.53+.47*sweep)*reflectance*hold;
+    #endif
     #ifdef DUST
       // Emit a thin train of gold or ice from the sampled outline. The
       // cropped edges trail further, so a veil or sleeve tapers into sparks.
@@ -75,25 +84,27 @@ const vertexShader = `
     #elif defined(BEAD)
       // Tiny neutral cores on skin, pearl and ice along lace and hair.
       // Vary the reflectance continuously rather than along a face mask.
-      float rim = smoothstep(.57,1.,edge);
       float energy = .13 + .43*smoothstep(.23,.92,luma) + edge*.39 + rim*.32;
-      float flash = smoothstep(.952,1.,rnd.x)*glint*(.15+.55*edge+.5*rim);
-      float shine = (.59+.48*rnd.z+.49*glint)*energy;
+      float shine = (.59+.48*rnd.z+.49*glint)*energy + .63*glimmer;
       float diameter = clamp(spacing*.714,.83,2.2) * (.73+.415*rnd.y+edge*.37);
-      float twinkle = 1.+.45*glint+.15*edge+.19*rim;
+      float twinkle = 1.+.45*glint+.15*edge+.19*rim+.5*glimmer;
       float opacity = mix(.30+.63*pow(pulse,4.), shine, hold);
       opacity += (focus-hold)*.32;
       float silhouette = smoothstep(.3,.98,gather)*(1.-smoothstep(.08,.4,depart));
       opacity *= fade * mix(1.,pow(mask,.68),silhouette);
       float size = max(.91,diameter * mix(1.2,twinkle,hold));
-      float rays = flash * hold;
-      gl_PointSize = size * (3.65 + rays*13.);
+      // Only a few of the existing beads produce a diffraction star at
+      // once. Keep their cores small as the rays open and close.
+      float rays = smoothstep(.971,.998,rnd.x)*glimmer*mask;
+      gl_PointSize = size*3.65 + clamp(height*anchor.z*.077,9.,39.)*sqrt(rays);
       light = mix(fire, mix(vec3(1.,.975,.95),pearl,.26+.58*edge),hold);
+      light = mix(light,accent,.38*glimmer);
       shape = vec3(opacity,gl_PointSize/size,rays);
     #elif defined(HALO)
-      gl_PointSize = max(4.,height*anchor.z*(.072+.085*rnd.y));
-      light = mix(fire,pearl,hold);
-      shape = vec3(fade*(.014+.125*edge+.063*glint)*mix(1.,mask,hold),0.,0.);
+      gl_PointSize = max(4.,height*anchor.z*(.072+.085*rnd.y+.037*rim*hold));
+      light = mix(fire,mix(pearl,accent,.64*rim),hold);
+      float glow = .014+.125*edge+.063*glint + .066*rim*hold + .20*glimmer;
+      shape = vec3(fade*glow*mix(1.,mask,hold),0.,0.);
     #else
       // Soft colour grading leaves headroom for the white cores on
       // pale surfaces and preserves the warm reflected light on skin.
@@ -123,9 +134,20 @@ const fragmentShader = `
       vec2 d = p * (.5*shape.y);
       float rr = dot(d,d);
       float core = 1.34*exp(-3.86*rr) + .07*exp(-.88*rr);
-      float ray = shape.z*exp(-7.*min(d.x,d.y)-.64*max(d.x,d.y));
-      float brightness = (core+ray*1.9)*shape.x;
-      gl_FragColor = vec4(light*brightness, .48*brightness);
+      #ifdef DUST
+        core += 1.9*shape.z*exp(-7.*min(d.x,d.y)-.64*max(d.x,d.y));
+      #endif
+      float brightness = core*shape.x;
+      vec3 color = light*brightness;
+      #ifdef BEAD
+        if (shape.z > .001) {
+          float reach = max(p.x,p.y);
+          float spike = exp(-min(p.x,p.y)*(14.+30.*reach))*(1.-reach);
+          float glow = .36*exp(-5.*r2) + .72*exp(-29.*r2);
+          color += shape.z * (light*glow + vec3(1.,.98,.91)*spike*1.65);
+        }
+      #endif
+      gl_FragColor = vec4(color,.48*brightness);
     #elif defined(HALO)
       gl_FragColor = vec4(light*shape.x*exp(-4.5*r2),0.);
     #else
