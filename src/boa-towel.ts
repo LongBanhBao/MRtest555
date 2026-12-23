@@ -11,6 +11,7 @@ const { lerp, smoothstep } = MathUtils;
 function terrycloth() {
   return new ShaderMaterial({
     side: DoubleSide,
+    uniforms: { cape: { value: 0 } },
     vertexShader: `
       attribute float shade;
       varying float occlusion;
@@ -24,6 +25,7 @@ function terrycloth() {
       }
     `,
     fragmentShader: `
+      uniform float cape;
       varying float occlusion;
       varying vec3 N;
       varying vec2 cloth;
@@ -35,6 +37,10 @@ function terrycloth() {
         c += vec3(.16,.2,.22) * rim;
         c += vec3(.1,.085,.057) * pow(max(0., dot(n, normalize(vec3(.93,.37,.42)))), 4.);
         float loops = sin(1160. * cloth.x) * sin(440. * cloth.y);
+        float edge = min(abs(cloth.y),min(cloth.x,1.-cloth.x));
+        float hem = 1.-smoothstep(.004,.009,abs(edge-.033));
+        c = mix(c,vec3(.54,.72,.94)*(.88+.25*key),cape*(1.-smoothstep(.0,.066,edge)));
+        c = mix(c,vec3(1.,.79,.39),hem*cape);
         gl_FragColor = vec4((c + .016 * loops) * occlusion, 1.);
       }
     `,
@@ -120,14 +126,18 @@ export function createTowel() {
   // The loose corners overhang the hands. Successive rows respond later to
   // each arm stroke, drawing diagonal creases out from the grips.
   const hands = [new Vector3(), new Vector3()];
-  function update(phase: number, amplitude: number, open: number, unwind: number) {
+  function update(phase: number, amplitude: number, open: number, unwind: number,
+                  cape: number, impact: number) {
+    material.uniforms.cape.value = cape;
     // The wrap rolls over the crown and folds into the towel behind Boà.
     wrap.visible = unwind < 1;
     wrap.position.set(0, 2.28 + .82 * sin(PI * unwind) - 1.24 * unwind, .25 - 1.34 * sin(PI / 2 * unwind));
     wrap.rotation.x = -PI * unwind;
     wrap.scale.setScalar(1 - unwind ** 2);
     const gathered = smoothstep(open, 0, .48);
+    const gust = 1 - smoothstep(impact,0,.88);
     for (let i = 0; i <= cols; i++) {
+      const across = 2*i/cols-1;
       const s = i < cols / 2 ? -1 : 1;
       const hand = hands[s < 0 ? 0 : 1];
       const u = Math.abs(i - cols / 2) / 38;
@@ -149,8 +159,24 @@ export function createTowel() {
         const px = x + v * (.112 * sin(4.4 * u) + .08 * pin - .204 * tip + .058 * wind * span);
         const py = lerp(y, edgeY, v) - .082 * sin(v * PI) + .012 * hem;
         const pz = z - .24 * sin(v * 2.5) - .32 * v + .35 * wind * v + crease * (v + .23) + .036 * hem;
-        position.setXYZ(index, s * px * gathered, lerp(.94, py, gathered), lerp(-.43, pz, gathered));
-        shade.setX(index, .78 + .143 * span + crease * .74 + .08 * hem - .13 * (1 - v) * (1 - tip));
+        let cx = s*px, cy = py, cz = pz;
+        let light = .78 + .143 * span + crease * .74 + .08 * hem - .13 * (1 - v) * (1 - tip);
+        if (cape > 0) {
+          // Transfer the grips to the shoulders. The leading seam stays
+          // pinned, while the landing gust and crosswind travel to the hem.
+          const wave = 5.7*impact - 6.4*v + across*1.39;
+          const ripple = sin(8.8*across - 2.5*v + .65*sin(wave));
+          const billow = (.19+.14*gust)*sin(wave) + .077*sin(wave*1.8+across);
+          const sweep = 1.99 + .16*sin(3.2*impact-3*v) + .066*ripple;
+          cx = lerp(cx,.56*across + v*(sweep-.29*across),cape);
+          cy = lerp(cy,1.24 + v*(-1.17 + 1.24*across + billow + .35*gust)
+            + .26*sin(Math.PI*v) + .083*ripple*v,cape);
+          cz = lerp(cz,-.29 - .29*(1-across*across) - v*(1.64 + billow - .15*across)
+            + ripple*(.055+.083*v),cape);
+          light = lerp(light,.86+.074*ripple+.073*across+.06*hem,cape);
+        }
+        position.setXYZ(index, cx*gathered, lerp(.94,cy,gathered), lerp(-.43,cz,gathered));
+        shade.setX(index,light);
       }
     }
     position.needsUpdate = shade.needsUpdate = true;

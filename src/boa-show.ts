@@ -10,12 +10,29 @@ const { lerp, smoothstep, clamp } = MathUtils;
 const runStart = 2.25, runEnd = 5.8, jump = 6.12, fall = jump + .43;
 const exit = fall + 3.12, cut = exit + .88;
 const liftOff = cut + .48, tow = liftOff + 4.78;
-const snip = tow + 10.65, diveStart = snip + .34, touchdown = diveStart + 2.45;
-const pan = touchdown + fireworksDuration, rise = pan + 2.38, walk = rise + 1.75;
+const snip = tow + 7.21, touchdown = snip + 2.22;
+const pan = touchdown + fireworksDuration, rise = pan + 2.89, walk = rise + 1.75;
 const pivot = walk + 4.7, sit = pivot + .86;
 const settled = sit + 1.16, end = settled + 1.65;
 const tau = 2 * Math.PI;
 const depth = (exit - jump) * (4.8 - 5.6 * (exit - jump)) + .93;
+const towStart = -56.3, towEnd = halfSpan + 6;
+const climbSpeed = (3.12 - depth + 1.62) / 4.4;
+const startingY = 3.12 - climbSpeed * .62;
+
+// The last stretch is unpowered. Match both position and velocity at
+// the scissors, so the lettering coasts to rest exactly at touchdown.
+function towDistance(t: number) {
+  const coast = 3.85;
+  if (t >= snip) {
+    const remaining = Math.max(0, (touchdown - t) / (touchdown - snip));
+    return towEnd - coast * remaining ** 2;
+  }
+  const releaseSpeed = 2 * coast / (touchdown - snip);
+  const u = clamp((t - tow) / (snip - tow), 0, 1);
+  return lerp(towStart, towEnd - coast, smoothstep(u, 0, 1))
+    + (snip - tow) * u * (1-u) * ((1-u)*climbSpeed - u*releaseSpeed);
+}
 
 // Accelerate into a steady cadence and gather both feet before take-off.
 function distanceFraction(t: number) {
@@ -178,10 +195,9 @@ export function createBoaShow(boa: Boa) {
     boa.pose(release, smoothstep(air, .16, .4), .24 * Math.sin(t * 9));
   }
 
-  const climbSpeed = (3.12 - depth + 1.62) / 4.4;
-  const startingY = 3.12 - climbSpeed * .62;
-  const towStart = -56.3, towEnd = halfSpan + 6;
   const carriage = new Vector3(), drift = new Vector3();
+  const pivotOffset = new Vector3();
+  let snipped = false;
   const firstPoint = towPath(towStart, new Vector3());
   const effects = createBoaEffects(root,landing);
   const centre = new Vector3(0,16.8,2);
@@ -191,51 +207,55 @@ export function createBoaShow(boa: Boa) {
     const elapsed = t - tow;
     const handoff = smoothstep(elapsed,0,1.3);
     const bank = smoothstep(t,tow-.62,tow+1.74)*(1-handoff);
-    const glide = smoothstep(t, diveStart, touchdown);
-    const plunge = clamp((t-diveStart)/(touchdown-diveStart),0,1);
-    const snipping = smoothstep(t,snip-.83,snip-.18) * (1-smoothstep(t,snip+.08,diveStart+.36));
+    const plunge = clamp((t-snip)/(touchdown-snip),0,1);
+    const glide = smoothstep(plunge,.075,1);
+    const flip = smoothstep(t,snip-.29,snip+1.17);
+    const tuck = Math.sin(Math.PI*flip);
+    const snipping = smoothstep(t,snip-.79,snip-.18) * (1-smoothstep(t,snip+.04,snip+.34));
     const unwind = smoothstep(t, touchdown+.04, touchdown+.64);
-    const open = 1 - smoothstep(t, touchdown-.12, touchdown+.63);
+    const open = 1 - smoothstep(t, rise+.22, rise+.99);
+    const cape = smoothstep(t,touchdown-1.12,touchdown-.29);
     const stroke = tau * 1.47 * time;
-    const amplitude = 1 - .64 * smoothstep(t,snip-1.13,snip-.14) - .36 * smoothstep(t,diveStart,diveStart+.56);
+    const amplitude = 1 - smoothstep(t,snip-.94,snip+.18);
     const bob = -.125 * Math.cos(stroke - .65) * amplitude;
 
     // Match the speed of the original vertical climb at the handoff.
     // The moving bend swings out left before unfurling across the tree.
-    const travel = elapsed + .85*smoothstep(elapsed,3.8,7.75);
-    const u = clamp(travel/8.6,0,1);
-    const speed = climbSpeed * 8.6 / (towEnd-towStart);
-    const progress = smoothstep(u,0,1) + speed*u*(1-u)**2;
-    const s = lerp(towStart,towEnd,progress);
+    const s = towDistance(t);
     const lead = s - (towEnd-halfSpan);
-    drift.set(-firstPoint.x*(1-smoothstep(u,0,.416)),
+    drift.set(-firstPoint.x*(1-smoothstep(elapsed,0,3.58)),
       (startingY-firstPoint.y)*(1-handoff),
-      (edge+3.6-firstPoint.z)*(1-smoothstep(u,0,.48)));
+      (edge+3.6-firstPoint.z)*(1-smoothstep(elapsed,0,4.13)));
     towPath(s,carriage).add(drift);
     carriage.y += climbSpeed*Math.min(0,elapsed);
     carriage.z += .38 * Math.sin(time*1.84) * (1-handoff);
     carriage.x += (.33 * Math.sin(2.23*time) + 1.1*Math.sin(Math.PI*bank)) * (1-handoff);
     carriage.y += .21 * Math.sin(time*2.8) * handoff * (1-glide);
-    const swoop = Math.sin(Math.PI*plunge);
-    carriage.x = lerp(carriage.x,landing.x,glide) + 1.37*swoop;
-    carriage.z = lerp(carriage.z,landing.z,glide) + 4.3*swoop;
+    const swoop = Math.sin(Math.PI*smoothstep(plunge,.27,1));
+    carriage.x = lerp(carriage.x,landing.x,glide);
+    carriage.z = lerp(carriage.z,landing.z,glide) + 2.8*swoop;
     const stand = smoothstep(t,rise,rise+1.02);
-    const crouch = smoothstep(t,touchdown-.47,touchdown+.14) * (1-stand);
+    const crouch = smoothstep(t,touchdown-.5,touchdown) * (1-stand);
     const brake = smoothstep(t,touchdown-.8,touchdown);
     const floor = .84 - .34*crouch;
-    const height = lerp(carriage.y + bob, floor, plunge**1.78);
-    body.position.set(carriage.x,height,carriage.z);
+    carriage.y = lerp(carriage.y + bob + 1.5*tuck, floor, plunge**2.32);
+    body.position.copy(carriage);
     const turn = smoothstep(elapsed,1.6,4.5);
-    const face = smoothstep(t,snip-2.68,snip-.72);
+    const face = smoothstep(t,snip-1.68,snip-.16);
     const heading = Math.PI*bank - .92*handoff + 2.12*turn - 1.44*face
-      - .99*swoop + (landingYaw+.24)*glide;
+      - .82*swoop + (landingYaw+.24)*glide;
     const tilt = Math.sin(time*2.23);
     const roll = -.058*tilt*amplitude - .235*Math.sin(Math.PI*bank) + .35*handoff*(1-turn)
-      - .23*turn*(1-face) - .39*swoop + .135*crouch;
+      - .23*turn*(1-face) - .39*swoop + .135*crouch + tau*flip;
     body.rotation.set(-.036*amplitude + .19*Math.sin(Math.PI*bank) + .41*turn*(1-face)
-      + .87*swoop + .47*crouch, .105*Math.sin(time*2.23+.7)*(1-handoff), roll, 'YXZ');
+      + .37*tuck + .87*swoop + .47*crouch, .105*Math.sin(time*2.23+.7)*(1-handoff), roll, 'YXZ');
     inverse.copy(body.quaternion).invert();
     body.rotation.y += heading;
+    // Roll about the centre of the torso, not the origin at the hooves.
+    if (flip > 0 && flip < 1) {
+      pivotOffset.set(Math.sin(tau*flip),Math.cos(tau*flip)-1,0).multiplyScalar(1.18);
+      body.position.add(pivotOffset.applyQuaternion(body.quaternion));
+    }
     placeShadow(carriage.z, heading, smoothstep(t,touchdown-.25,touchdown), carriage.x);
     shadow.material.uniforms.brace.value = crouch;
 
@@ -249,11 +269,12 @@ export function createBoaShow(boa: Boa) {
       const planted = foot.clone();
       planted.y -= floor;
       planted.applyQuaternion(inverse);
-      foot.y += Math.max(0,height-floor);
+      foot.y += Math.max(0,carriage.y-floor);
       const toe = new Vector3(.39*side,-.425+.066*kick,-.06+.14*kick-.34*swoop).lerp(planted,brake);
+      toe.lerp(new Vector3(.42*side,.06,.45),tuck);
       const ankle = toe.clone().add(new Vector3(0,.136,-.024).applyQuaternion(inverse));
       const knee = ankle.clone().lerp(new Vector3(.32*side,.25,0),.54);
-      knee.z += .16;
+      knee.z += .16 + .42*tuck;
       const bent = i ? new Vector3(.75,.925,.935) : new Vector3(-.54,.167,.33);
       bent.y -= floor;
       knee.lerp(bent.applyQuaternion(inverse),crouch);
@@ -267,11 +288,13 @@ export function createBoaShow(boa: Boa) {
         elbow.lerp(new Vector3(-1.04,1.33,.13),snipping);
         wrist.lerp(new Vector3(-1.43,1.038,.22),snipping);
       }
+      elbow.lerp(new Vector3(.95*side,.62,-.21),tuck);
+      wrist.lerp(new Vector3(.87*side,.43,.38),tuck);
       elbow.lerp(new Vector3(1.03*side,1.37,-.28),swoop);
       wrist.lerp(new Vector3(1.32*side,1.71,-.67),swoop);
       const fist = new Vector3(-1.03,.125-floor,1.34).applyQuaternion(inverse);
       const arm = new Vector3(-1.08,.795-floor,.95).applyQuaternion(inverse);
-      const brace = smoothstep(t,touchdown-.65,touchdown+.04);
+      const brace = smoothstep(t,touchdown-.65,touchdown);
       elbow.lerp(i ? new Vector3(1.06,1.03,-.37) : arm,brace);
       wrist.lerp(i ? new Vector3(1.36,.56,-.87) : arm.lerp(fist,1/1.16),brace);
       elbow.lerp(new Vector3(.84*side,.62,.06),stand);
@@ -281,18 +304,18 @@ export function createBoaShow(boa: Boa) {
     });
     if (open > 0) {
       if (!towel.group.parent) body.add(towel.group);
-      towel.update(stroke,amplitude,open,unwind);
+      towel.update(stroke,amplitude,open,unwind,cape,t-touchdown);
     } else towel.group.removeFromParent();
-    boa.pose(1,0,lerp(.19*Math.sin(time*7.4),.24*Math.sin(runStart*9),stand),open);
+    boa.pose(1,0,lerp(.19*Math.sin(time*7.4),.24*Math.sin(runStart*9),stand),1-unwind);
 
     if (elapsed >= 0 && t < pan + 1.04) {
       if (!greeting.group.parent) root.add(greeting.group);
-      const ring = greeting.update(travel, lead, drift, smoothstep(t,touchdown,touchdown+.28),
+      const ring = greeting.update(elapsed, lead, drift, smoothstep(t,touchdown,touchdown+.28),
         smoothstep(t,pan,pan+1.04), canvas.height);
       if (t < snip+1.22) {
         if (!rope.group.parent) root.add(rope.group);
-        const blades = rope.update(body,ring,elapsed,t-snip,snipping);
-        if (t < snip) effects.origin.copy(blades);
+        const blades = rope.update(body,towel.hands[0],ring,elapsed,t-snip,snipping);
+        if (t <= snip) effects.origin.copy(blades);
       } else rope.group.removeFromParent();
     } else greeting.group.removeFromParent();
   }
@@ -349,8 +372,8 @@ export function createBoaShow(boa: Boa) {
     const approach = smoothstep(t,tow-1,tow+2.26) * (1-smoothstep(elapsed,0,1.9));
     const reveal = smoothstep(elapsed,0,3.5);
     const wide = smoothstep(elapsed,1.1,4.6);
-    const detail = smoothstep(t,snip-2.71,snip-.86);
-    const dive = smoothstep(t,snip+.19,touchdown-.21);
+    const detail = smoothstep(t,snip-2.08,snip+.02);
+    const dive = smoothstep(t,snip+.06,touchdown-.08);
     const close = smoothstep(t,pan+.28,pan+1.94);
     const run = smoothstep(t,walk,pivot);
     const lower = smoothstep(t,sit,settled);
@@ -361,22 +384,27 @@ export function createBoaShow(boa: Boa) {
     focus.set(body.position.x*.71*enter, y-.58*approach,
       lerp(edge+3.58,body.position.z+.33*(1-approach),enter));
     const panorama = Math.max(44.8,45/aspect);
-    const narrow = 1-smoothstep(aspect,1.36,1.73);
+    const narrow = 1-smoothstep(aspect,1.42,1.87);
     if (elapsed > 0) {
       focus.x = body.position.x * lerp(.71,.92,smoothstep(elapsed,0,1.34));
       focus.y = carriage.y + 1.62 - .58*approach - 4.82*reveal;
       focus.lerp(centre,wide);
       // Follow the trailing M at the bend, then favour the leading hoof
       // on the opposite side. Keep the full arch inside narrow viewports.
-      focus.x += narrow * (10.55*smoothstep(elapsed,4.47,7.4)-7.2*smoothstep(elapsed,1.37,3.78));
+      focus.x += narrow * (12.8*smoothstep(elapsed,4.47,7.4)-9.45*smoothstep(elapsed,1.37,3.78));
       // Follow the blades at the S, then pull back in time for the impact.
-      focus.lerp(crown.copy(body.position).add(new Vector3(-2.63,1.16,-.9)),detail);
+      const lead = 1-smoothstep(t,snip-.24,snip+.64);
+      crown.copy(carriage);
+      crown.x -= 2.33*lead;
+      crown.y += 1.21;
+      crown.z -= .54*lead;
+      focus.lerp(crown,detail);
       focus.lerp(centre,dive);
       focus.x += narrow * 3.1 * Math.sin(Math.PI*dive);
     }
     const rising = smoothstep(t,rise,rise+1.02);
     focus.lerp(crown.copy(body.position).setY(1.23+.65*rising-.62*lower)
-      .add(new Vector3(-.2*(1-run),0,.51-.18*run)),close);
+      .add(new Vector3(-.2*(1-run)+.59*(1-rising),0,.51-.18*run)),close);
     root.localToWorld(focus).lerp(target,restore);
     const full = wide*(1-detail+dive)*(1-close);
     const theta = root.rotation.y + .09*(1-enter) + 1.93*approach - .095*detail*(1-dive)
@@ -387,7 +415,7 @@ export function createBoaShow(boa: Boa) {
     const initialHeight = 2*entrance*Math.tan(original.fov*Math.PI/360);
     const arcHeight = Math.max(44.8,54/aspect);
     let height = lerp(initialHeight,arcHeight,reveal);
-    height = lerp(height,Math.max(6.7,12.15/aspect),detail);
+    height = lerp(height,Math.max(7.36,11.5/aspect),detail);
     height = lerp(height,lerp(arcHeight,panorama,smoothstep(dive,.52,1)),dive);
     height = lerp(height,Math.max(4.43+2.06*smoothstep(t,rise,walk)-1.53*run,
       (5.15+1.65*smoothstep(t,rise,walk)-1.1*run)/aspect),close);
@@ -417,9 +445,18 @@ export function createBoaShow(boa: Boa) {
       cry(t, boa, shot);
       return shot;
     }
+    // Cache the exact cut once, including when a slow frame crosses it.
+    if (t < snip) snipped = false;
+    else if (!snipped) {
+      fly(snip);
+      snipped = true;
+    }
     if (t < rise+1.02) {
       fly(t);
     } else if (t < sit) {
+      // A slow frame can skip the last fold of the cape.
+      towel.group.removeFromParent();
+      shadow.material.uniforms.brace.value = 0;
       pose(lerp(runStart, runEnd, clamp((t-walk)/(pivot-walk),0,1)), true,
         smoothstep(t,pivot,sit), smoothstep(t,rise+1.02,walk));
     } else if (!seated) {

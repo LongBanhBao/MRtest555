@@ -109,11 +109,11 @@ export function createRope() {
   group.add(waist.mesh, line.mesh, endPiece.mesh, eye, scissors.group);
   const knot = new Vector3(), grip = new Vector3(), cut = new Vector3(), loose = new Vector3();
   const end = new Vector3(), separation = new Vector3();
-  function update(body: Group, ring: Vector3, time: number, sinceCut: number, reach: number) {
+  function update(body: Group, hand: Vector3, ring: Vector3, time: number, sinceCut: number, reach: number) {
     const wrap = smoothstep(time,0,.68);
     const recoil = smoothstep(sinceCut,0,.58);
     const drop = smoothstep(sinceCut,.02,1.22);
-    const tight = smoothstep(time,.4,1.13);
+    const tight = smoothstep(time,.49,1.48);
     const span = wrap*(1-recoil);
     const transform = (point: Vector3) => point.applyQuaternion(body.quaternion).add(body.position);
     waist.update(.054*span, (point, u) => {
@@ -123,17 +123,16 @@ export function createRope() {
       if (u === 1) knot.copy(point);
     });
     const size = smoothstep(sinceCut,-.86,-.49) * (1-smoothstep(sinceCut,.09,.31));
-    const close = smoothstep(sinceCut,-.18,.01);
+    const close = smoothstep(sinceCut,-.18,0);
     scissors.group.visible = size > 0;
-    grip.set(-1.49,.99,.23);
+    grip.copy(hand);
+    grip.y -= .24*size;
+    grip.z += .09;
     cut.copy(grip);
-    cut.y -= .475;
-    grip.y += .47*(1-reach);
+    cut.y -= .235;
     transform(cut);
     transform(grip);
     scissors.group.position.copy(grip);
-    scissors.group.position.y -= .24;
-    scissors.group.position.z += .11;
     scissors.group.quaternion.copy(body.quaternion);
     scissors.group.scale.setScalar(1.24*size);
     scissors.handles.forEach((arm,i) => arm.rotation.z = (i ? 1 : -1)*(.55 - .53*close));
@@ -146,7 +145,7 @@ export function createRope() {
     eye.position.copy(end);
     // Pass the taut cord between the blades, then let the severed end
     // recoil and the whole line fall away independently of Boà.
-    if (sinceCut < 0) separation.copy(cut);
+    if (sinceCut <= 0) separation.copy(cut);
     loose.copy(knot).lerp(sinceCut < 0 ? cut : separation,sinceCut < 0 ? reach : 1);
     endPiece.update(.066*reach*(1-recoil),(point,u) => {
       point.lerpVectors(knot,loose,u*(1-recoil));
