@@ -1,13 +1,18 @@
-import { MathUtils, PerspectiveCamera, Quaternion, Spherical, Vector3 } from 'three';
+import { CubicBezierCurve3, MathUtils, PerspectiveCamera, Quaternion, Spherical, Vector3 } from 'three';
 import type { Boa } from './boa';
+import { createBoaEffects, fireworksDuration } from './boa-effects';
+import { createRope } from './boa-rope';
 import { createTowel } from './boa-towel';
+import { createGreeting, halfSpan, towPath } from './greeting';
 import { rim } from './island';
 
 const { lerp, smoothstep, clamp } = MathUtils;
 const runStart = 2.25, runEnd = 5.8, jump = 6.12, fall = jump + .43;
 const exit = fall + 3.12, cut = exit + .88;
-const liftOff = cut + .48, crest = liftOff + 5.9, touchdown = crest + 1.14;
-const homeRun = touchdown + .88, pivot = homeRun + 3.08, sit = pivot + .86;
+const liftOff = cut + .48, tow = liftOff + 4.78;
+const snip = tow + 10.65, diveStart = snip + .34, touchdown = diveStart + 2.45;
+const pan = touchdown + fireworksDuration, rise = pan + 2.38, walk = rise + 1.75;
+const pivot = walk + 4.7, sit = pivot + .86;
 const settled = sit + 1.16, end = settled + 1.65;
 const tau = 2 * Math.PI;
 const depth = (exit - jump) * (4.8 - 5.6 * (exit - jump)) + .93;
@@ -68,30 +73,39 @@ export function createBoaShow(boa: Boa) {
   const reply = document.querySelector<HTMLElement>('#boa-reply')!;
   const crown = new Vector3();
   const towel = createTowel();
+  const rope = createRope();
+  const greeting = createGreeting();
+  const canvas = document.querySelector<HTMLCanvasElement>('#world')!;
   const cry = createCry();
   const view = new Spherical(), focus = new Vector3();
   const inverse = new Quaternion();
   const edge = rim(Math.PI / 2 - root.rotation.y) - root.position.length();
   const standZ = .96;
-  const landingZ = edge - 2.05;
+  const landing = new Vector3(6.6,0,8.8), landingYaw = -.35;
+  // Curve into the gap between the two roots instead of crossing the fork.
+  const path = new CubicBezierCurve3(landing,new Vector3(2.34,0,6.77),
+    new Vector3(0,0,4.05),new Vector3(0,0,standZ));
+  const stepPoint = new Vector3(), direction = new Vector3();
   let seated = true;
 
-  function placeShadow(z: number, heading: number, strength: number) {
+  function placeShadow(z: number, heading: number, strength: number, x = 0) {
     shadow.rotation.set(-Math.PI / 2, heading, 0, 'YXZ');
-    shadow.position.set(.35 * Math.sin(heading), .016, z + .35 * Math.cos(heading));
+    shadow.position.set(x + .35 * Math.sin(heading), .016, z + .35 * Math.cos(heading));
     shadow.material.uniforms.strength.value = strength;
     shadow.visible = strength > 0;
   }
 
   // Run the same gait in either direction, with foot contacts measured
   // relative to the heading. Reverse the stand-up motion to sit back down.
-  function pose(t: number, home = false, turn = 0) {
-    const runway = (home ? landingZ : edge - .59) - standZ;
-    const stride = runway / (home ? 5.5 : 6);
+  function pose(t: number, home = false, turn = 0, depart = 1) {
+    const runway = home ? path.getLength() : edge - .59 - standZ;
+    const stride = runway / (home ? 7 : 6);
     const stand = smoothstep(t, 1.33, 2.18);
     const release = smoothstep(t, 1.11, 1.94);
-    const sprint = smoothstep(t, runStart, runStart + .38) * (1 - smoothstep(t, runEnd - .35, runEnd));
-    const distance = runway * distanceFraction(t);
+    const gait = smoothstep(t, runStart, runStart + .38) * (1 - smoothstep(t, runEnd - .35, runEnd));
+    const sprint = home ? gait * .51 : gait;
+    const fraction = distanceFraction(t);
+    const distance = runway * fraction;
     const cycles = distance / stride;
     const beat = tau * cycles;
     const tuck = home ? 0 : smoothstep(t, runEnd - .23, jump - .13) * (1 - smoothstep(t, jump - .13, jump));
@@ -101,16 +115,23 @@ export function createBoaShow(boa: Boa) {
     const flutter = Math.sin(air * 10);
     const rise = air * (4.8 - 5.6 * air);
     const lean = smoothstep(t, 1.26, 1.57) * (1 - smoothstep(t, 1.57, 2.25));
-    const shuffle = Math.sin(tau * turn);
+    const shuffle = home ? Math.sin(tau * turn) - Math.sin(tau * depart) : 0;
     const lift = .84 * stand - .33 * tuck + .12 * sprint * Math.sin(beat) ** 2 + .066 * shuffle ** 2;
     const forward = standZ * smoothstep(t, 1.22, 2.1) + distance + 2.86 * (1 - Math.exp(-air * 2.1));
     body.position.set(.063 * sprint * Math.sin(beat), lift + rise, forward);
     body.rotation.set(.31 * lean + .16 * sprint + .24 * tuck + dive * (1.05 + .063 * flutter),
       -.105 * sprint * Math.sin(beat) + dive * .13 * Math.sin(air * 3.9),
       .048 * sprint * Math.cos(beat) + dive * .14 * Math.sin(air * 5.3), 'YXZ');
-    const heading = home ? Math.PI * (1 - turn) : 0;
-    const z = home ? landingZ - distance : forward;
-    placeShadow(z, heading, 1 - smoothstep(air, 0, .16));
+    let heading = 0;
+    stepPoint.set(0,0,forward);
+    if (home) {
+      path.getPointAt(fraction,stepPoint);
+      path.getTangentAt(fraction,direction);
+      const yaw = Math.atan2(-direction.x,-direction.z) - Math.PI;
+      heading = lerp(landingYaw,yaw,depart)*(1-turn);
+    }
+    const { x,z } = stepPoint;
+    placeShadow(z, heading, 1 - smoothstep(air, 0, .16), x);
     shadow.material.uniforms.upright.value = stand;
     if (release === 0) {
       if (!seated) {
@@ -132,7 +153,7 @@ export function createBoaShow(boa: Boa) {
       const step = phase < .4 ? .2 - phase : -.2 * Math.cos(Math.PI * recovery);
       const swing = Math.sin(Math.PI * recovery);
       const contact = feet[i].set(lerp(.148,.31,release)*s, .004 + .43 * sprint * swing + .22 * Math.max(0, s * shuffle),
-        1.15 - Math.min(standZ, forward) + sprint * (stride * step - .18 * swing));
+        1.15 - Math.min(standZ, forward) + gait * stride * step - sprint * .18 * swing);
       const toe = contact.clone().sub(new Vector3(body.position.x, lift, 0)).applyQuaternion(inverse);
       const ankle = toe.clone().add(new Vector3(0,.136,-.024).applyQuaternion(inverse));
       const knee = ankle.clone().lerp(new Vector3(.32*s,.25,0), .54);
@@ -150,76 +171,135 @@ export function createBoaShow(boa: Boa) {
       bend(release, knee, ankle, toe, elbow, wrist);
     });
     if (home) {
-      body.position.set(-body.position.x, lift, z);
+      const sway = body.position.x;
+      body.position.set(x + sway*Math.cos(heading), lift, z - sway*Math.sin(heading));
       body.rotation.y += heading;
     }
     boa.pose(release, smoothstep(air, .16, .4), .24 * Math.sin(t * 9));
   }
 
-  // Keep the rise at cruising speed through the entrance. Brake vertically
-  // over the last second, clearing the ice before banking over the rim.
-  const peak = 3.12;
-  const climbSpeed = (peak - depth + 1.62) / (crest - liftOff - 1.5);
-  function altitude(t: number) {
-    const remaining = crest - t;
-    if (remaining > 0) return peak - climbSpeed * (remaining > 1 ? remaining - .5 : remaining ** 2 / 2);
-    return lerp(peak, .84, clamp(-remaining / (touchdown - crest), 0, 1) ** 1.62);
-  }
+  const climbSpeed = (3.12 - depth + 1.62) / 4.4;
+  const startingY = 3.12 - climbSpeed * .62;
+  const towStart = -56.3, towEnd = halfSpan + 6;
+  const carriage = new Vector3(), drift = new Vector3();
+  const firstPoint = towPath(towStart, new Vector3());
+  const effects = createBoaEffects(root,landing);
+  const centre = new Vector3(0,16.8,2);
 
   function fly(t: number) {
     const time = t - liftOff;
-    const bank = smoothstep(t, crest - 1.74, crest + .62);
-    const glide = smoothstep(t, crest - .63, touchdown);
-    const extend = smoothstep(t, crest, touchdown);
-    const unwind = smoothstep(t, touchdown + .04, touchdown + .64);
-    const open = 1 - smoothstep(t, touchdown + .17, homeRun - .03);
-    const stroke = tau * (1.47 * time - .23 * Math.max(0, t - crest + 1.1) ** 2);
-    const amplitude = 1 - smoothstep(t, crest - .65, touchdown);
+    const elapsed = t - tow;
+    const handoff = smoothstep(elapsed,0,1.3);
+    const bank = smoothstep(t,tow-.62,tow+1.74)*(1-handoff);
+    const glide = smoothstep(t, diveStart, touchdown);
+    const plunge = clamp((t-diveStart)/(touchdown-diveStart),0,1);
+    const snipping = smoothstep(t,snip-.83,snip-.18) * (1-smoothstep(t,snip+.08,diveStart+.36));
+    const unwind = smoothstep(t, touchdown+.04, touchdown+.64);
+    const open = 1 - smoothstep(t, touchdown-.12, touchdown+.63);
+    const stroke = tau * 1.47 * time;
+    const amplitude = 1 - .64 * smoothstep(t,snip-1.13,snip-.14) - .36 * smoothstep(t,diveStart,diveStart+.56);
     const bob = -.125 * Math.cos(stroke - .65) * amplitude;
-    const crouch = smoothstep(t, touchdown, touchdown + .16) * (1 - smoothstep(t, touchdown + .16, homeRun));
-    const flightY = altitude(t);
-    const height = flightY + bob - .265 * crouch;
-    const z = lerp(edge + 3.6 + .38 * Math.sin(time * 1.84), landingZ, glide);
-    const sway = .33 * Math.sin(2.23 * time) * amplitude;
-    body.position.set(sway + 1.1 * Math.sin(Math.PI * bank), height, z);
-    body.rotation.set(-.036 * amplitude + .19 * Math.sin(Math.PI * bank) + .15 * crouch,
-      .105 * Math.sin(time * 2.23 + .7) * amplitude,
-      -.058 * Math.sin(2.23 * time) * amplitude - .235 * Math.sin(Math.PI * bank), 'YXZ');
-    // The feet and the shadow turn together. Only undo the torso's tilt
-    // when finding the local hoof positions relative to the ground.
-    inverse.copy(body.quaternion).invert();
-    body.rotation.y += Math.PI * bank;
-    placeShadow(z, Math.PI * bank, smoothstep(t, crest + .38, touchdown));
-    sides.forEach((bend, i) => {
-      const s = i * 2 - 1;
-      const kick = Math.sin(time * 7.4 + s * 1.5);
-      const foot = feet[i].set(.31 * s, .004 + Math.max(0, flightY - .84), .19);
-      const planted = foot.clone().sub(new Vector3(0, height, 0)).applyQuaternion(inverse);
-      const toe = new Vector3(.39 * s, -.425 + .066 * kick, -.06 + .14 * kick).lerp(planted, extend);
-      const ankle = toe.clone().add(new Vector3(0, .136, -.024).applyQuaternion(inverse));
-      const knee = ankle.clone().lerp(new Vector3(.32 * s, .25, 0), .54);
-      knee.z += .16 + .22 * crouch;
 
-      const phase = stroke + .082 * s;
-      const angle = .32 + .47 * Math.sin(phase) * amplitude - .16 * glide;
-      const elbow = new Vector3(s * (.56 + .51 * Math.cos(angle)), 1.135 + .51 * Math.sin(angle), .116);
-      const reach = angle - .102 - .153 * Math.cos(phase) * amplitude;
-      const wrist = elbow.clone().add(new Vector3(.465 * s * Math.cos(reach), .465 * Math.sin(reach), .096));
-      elbow.lerp(new Vector3(.84 * s, .62, .06), 1 - open);
-      wrist.lerp(new Vector3(.84 * s, .14, .21), 1 - open);
-      elbow.z -= .38 * Math.sin(open * Math.PI);
-      wrist.z -= .91 * Math.sin(open * Math.PI);
-      towel.hands[i].lerpVectors(elbow, wrist, 1.16);
-      bend(1, knee, ankle, toe, elbow, wrist);
+    // Match the speed of the original vertical climb at the handoff.
+    // The moving bend swings out left before unfurling across the tree.
+    const travel = elapsed + .85*smoothstep(elapsed,3.8,7.75);
+    const u = clamp(travel/8.6,0,1);
+    const speed = climbSpeed * 8.6 / (towEnd-towStart);
+    const progress = smoothstep(u,0,1) + speed*u*(1-u)**2;
+    const s = lerp(towStart,towEnd,progress);
+    const lead = s - (towEnd-halfSpan);
+    drift.set(-firstPoint.x*(1-smoothstep(u,0,.416)),
+      (startingY-firstPoint.y)*(1-handoff),
+      (edge+3.6-firstPoint.z)*(1-smoothstep(u,0,.48)));
+    towPath(s,carriage).add(drift);
+    carriage.y += climbSpeed*Math.min(0,elapsed);
+    carriage.z += .38 * Math.sin(time*1.84) * (1-handoff);
+    carriage.x += (.33 * Math.sin(2.23*time) + 1.1*Math.sin(Math.PI*bank)) * (1-handoff);
+    carriage.y += .21 * Math.sin(time*2.8) * handoff * (1-glide);
+    const swoop = Math.sin(Math.PI*plunge);
+    carriage.x = lerp(carriage.x,landing.x,glide) + 1.37*swoop;
+    carriage.z = lerp(carriage.z,landing.z,glide) + 4.3*swoop;
+    const stand = smoothstep(t,rise,rise+1.02);
+    const crouch = smoothstep(t,touchdown-.47,touchdown+.14) * (1-stand);
+    const brake = smoothstep(t,touchdown-.8,touchdown);
+    const floor = .84 - .34*crouch;
+    const height = lerp(carriage.y + bob, floor, plunge**1.78);
+    body.position.set(carriage.x,height,carriage.z);
+    const turn = smoothstep(elapsed,1.6,4.5);
+    const face = smoothstep(t,snip-2.68,snip-.72);
+    const heading = Math.PI*bank - .92*handoff + 2.12*turn - 1.44*face
+      - .99*swoop + (landingYaw+.24)*glide;
+    const tilt = Math.sin(time*2.23);
+    const roll = -.058*tilt*amplitude - .235*Math.sin(Math.PI*bank) + .35*handoff*(1-turn)
+      - .23*turn*(1-face) - .39*swoop + .135*crouch;
+    body.rotation.set(-.036*amplitude + .19*Math.sin(Math.PI*bank) + .41*turn*(1-face)
+      + .87*swoop + .47*crouch, .105*Math.sin(time*2.23+.7)*(1-handoff), roll, 'YXZ');
+    inverse.copy(body.quaternion).invert();
+    body.rotation.y += heading;
+    placeShadow(carriage.z, heading, smoothstep(t,touchdown-.25,touchdown), carriage.x);
+    shadow.material.uniforms.brace.value = crouch;
+
+    sides.forEach((bend,i) => {
+      const side = i*2-1;
+      const kick = Math.sin(time*7.4 + side*1.5);
+      // The left knee and fist strike the snow, with the other foot planted
+      // out in front. Solve contacts after undoing the torso's forward tilt.
+      const foot = feet[i].set(.31*side,.004,.19);
+      foot.lerp(i ? new Vector3(.78,.004,.79) : new Vector3(-.49,.004,-.51),crouch);
+      const planted = foot.clone();
+      planted.y -= floor;
+      planted.applyQuaternion(inverse);
+      foot.y += Math.max(0,height-floor);
+      const toe = new Vector3(.39*side,-.425+.066*kick,-.06+.14*kick-.34*swoop).lerp(planted,brake);
+      const ankle = toe.clone().add(new Vector3(0,.136,-.024).applyQuaternion(inverse));
+      const knee = ankle.clone().lerp(new Vector3(.32*side,.25,0),.54);
+      knee.z += .16;
+      const bent = i ? new Vector3(.75,.925,.935) : new Vector3(-.54,.167,.33);
+      bent.y -= floor;
+      knee.lerp(bent.applyQuaternion(inverse),crouch);
+
+      const phase = stroke + .082*side;
+      const angle = .32 + .47*Math.sin(phase)*amplitude;
+      const elbow = new Vector3(side*(.56+.51*Math.cos(angle)),1.135+.51*Math.sin(angle),.116);
+      const reach = angle-.102-.153*Math.cos(phase)*amplitude;
+      const wrist = elbow.clone().add(new Vector3(.465*side*Math.cos(reach),.465*Math.sin(reach),.096));
+      if (!i) {
+        elbow.lerp(new Vector3(-1.04,1.33,.13),snipping);
+        wrist.lerp(new Vector3(-1.43,1.038,.22),snipping);
+      }
+      elbow.lerp(new Vector3(1.03*side,1.37,-.28),swoop);
+      wrist.lerp(new Vector3(1.32*side,1.71,-.67),swoop);
+      const fist = new Vector3(-1.03,.125-floor,1.34).applyQuaternion(inverse);
+      const arm = new Vector3(-1.08,.795-floor,.95).applyQuaternion(inverse);
+      const brace = smoothstep(t,touchdown-.65,touchdown+.04);
+      elbow.lerp(i ? new Vector3(1.06,1.03,-.37) : arm,brace);
+      wrist.lerp(i ? new Vector3(1.36,.56,-.87) : arm.lerp(fist,1/1.16),brace);
+      elbow.lerp(new Vector3(.84*side,.62,.06),stand);
+      wrist.lerp(new Vector3(.84*side,.14,.21),stand);
+      towel.hands[i].lerpVectors(elbow,wrist,1.16);
+      bend(1,knee,ankle,toe,elbow,wrist);
     });
-    if (!towel.group.parent) body.add(towel.group);
-    towel.update(stroke, amplitude, open, unwind);
-    boa.pose(1, 0, lerp(.19 * Math.sin(time * 7.4), .24 * Math.sin(runStart * 9), 1 - open), open);
+    if (open > 0) {
+      if (!towel.group.parent) body.add(towel.group);
+      towel.update(stroke,amplitude,open,unwind);
+    } else towel.group.removeFromParent();
+    boa.pose(1,0,lerp(.19*Math.sin(time*7.4),.24*Math.sin(runStart*9),stand),open);
+
+    if (elapsed >= 0 && t < pan + 1.04) {
+      if (!greeting.group.parent) root.add(greeting.group);
+      const ring = greeting.update(travel, lead, drift, smoothstep(t,touchdown,touchdown+.28),
+        smoothstep(t,pan,pan+1.04), canvas.height);
+      if (t < snip+1.22) {
+        if (!rope.group.parent) root.add(rope.group);
+        const blades = rope.update(body,ring,elapsed,t-snip,snipping);
+        if (t < snip) effects.origin.copy(blades);
+      } else rope.group.removeFromParent();
+    } else greeting.group.removeFromParent();
   }
 
   function speak(t: number) {
     const show = smoothstep(t, liftOff + 1.14, liftOff + 1.47);
-    const opacity = show * (1 - smoothstep(t, crest - 1.55, crest - 1.12));
+    const opacity = show * (1 - smoothstep(t, tow - .43, tow));
     reply.hidden = opacity <= 0;
     if (reply.hidden) return;
     camera.updateMatrixWorld();
@@ -263,34 +343,68 @@ export function createBoaShow(boa: Boa) {
 
   function followHome(t: number, original: PerspectiveCamera, target: Vector3) {
     camera.copy(original);
-    const enter = smoothstep(t, cut, liftOff + 1.36);
-    const approach = smoothstep(t, crest - 2.12, touchdown);
-    const run = smoothstep(t, homeRun, pivot);
-    const lower = smoothstep(t, sit, settled);
-    const restore = smoothstep(t, settled, end);
+    const aspect = original.aspect;
+    const enter = smoothstep(t,cut,liftOff+1.36);
+    const elapsed = t-tow;
+    const approach = smoothstep(t,tow-1,tow+2.26) * (1-smoothstep(elapsed,0,1.9));
+    const reveal = smoothstep(elapsed,0,3.5);
+    const wide = smoothstep(elapsed,1.1,4.6);
+    const detail = smoothstep(t,snip-2.71,snip-.86);
+    const dive = smoothstep(t,snip+.19,touchdown-.21);
+    const close = smoothstep(t,pan+.28,pan+1.94);
+    const run = smoothstep(t,walk,pivot);
+    const lower = smoothstep(t,sit,settled);
+    const restore = smoothstep(t,settled,end);
     // Ease into pursuit as the towel enters the shot from below.
-    const lift = t - liftOff - 1;
-    const y = lift < .34 ? depth + climbSpeed * Math.max(0, lift + .34) ** 2 / 1.36 : altitude(t) + 1.62;
-    focus.set(body.position.x * .71 * enter,
-      y - .58 * approach - .62 * lower,
-      lerp(edge + 3.58, body.position.z + .33 * (1 - approach + run), enter));
-    root.localToWorld(focus).lerp(target, restore);
-    const theta = root.rotation.y + .09 * (1 - enter) + 1.93 * approach - 1.57 * run;
-    const phi = 2.2 - .68 * enter - .27 * approach + .22 * run;
-    const distance = lerp(Math.max(11, 9.2 / original.aspect),
-      Math.max(8.65 + 2.68 * (approach - run), (8.1 - 2.4 * run) / original.aspect), enter);
+    const lift = t-liftOff-1;
+    const y = lift < .34 ? depth + climbSpeed*Math.max(0,lift+.34)**2 / 1.36 : startingY + elapsed*climbSpeed + 1.62;
+    focus.set(body.position.x*.71*enter, y-.58*approach,
+      lerp(edge+3.58,body.position.z+.33*(1-approach),enter));
+    const panorama = Math.max(44.8,45/aspect);
+    const narrow = 1-smoothstep(aspect,1.36,1.73);
+    if (elapsed > 0) {
+      focus.x = body.position.x * lerp(.71,.92,smoothstep(elapsed,0,1.34));
+      focus.y = carriage.y + 1.62 - .58*approach - 4.82*reveal;
+      focus.lerp(centre,wide);
+      // Follow the trailing M at the bend, then favour the leading hoof
+      // on the opposite side. Keep the full arch inside narrow viewports.
+      focus.x += narrow * (10.55*smoothstep(elapsed,4.47,7.4)-7.2*smoothstep(elapsed,1.37,3.78));
+      // Follow the blades at the S, then pull back in time for the impact.
+      focus.lerp(crown.copy(body.position).add(new Vector3(-2.63,1.16,-.9)),detail);
+      focus.lerp(centre,dive);
+      focus.x += narrow * 3.1 * Math.sin(Math.PI*dive);
+    }
+    const rising = smoothstep(t,rise,rise+1.02);
+    focus.lerp(crown.copy(body.position).setY(1.23+.65*rising-.62*lower)
+      .add(new Vector3(-.2*(1-run),0,.51-.18*run)),close);
+    root.localToWorld(focus).lerp(target,restore);
+    const full = wide*(1-detail+dive)*(1-close);
+    const theta = root.rotation.y + .09*(1-enter) + 1.93*approach - .095*detail*(1-dive)
+      + close*(-.13 + 1.3*smoothstep(t,rise,walk+1.4) - .81*run);
+    const phi = 2.2 - .68*enter - .27*approach + lerp(.075,.198,smoothstep(aspect,.45,1.12))*full
+      + close*(-.07-.16*smoothstep(t,rise,walk)+.18*run);
+    const entrance = lerp(Math.max(11,9.2/aspect),Math.max(8.65+2.68*approach,8.1/aspect),enter);
+    const initialHeight = 2*entrance*Math.tan(original.fov*Math.PI/360);
+    const arcHeight = Math.max(44.8,54/aspect);
+    let height = lerp(initialHeight,arcHeight,reveal);
+    height = lerp(height,Math.max(6.7,12.15/aspect),detail);
+    height = lerp(height,lerp(arcHeight,panorama,smoothstep(dive,.52,1)),dive);
+    height = lerp(height,Math.max(4.43+2.06*smoothstep(t,rise,walk)-1.53*run,
+      (5.15+1.65*smoothstep(t,rise,walk)-1.1*run)/aspect),close);
+    camera.fov = lerp(original.fov,43,full);
+    const distance = height / (2*Math.tan(camera.fov*Math.PI/360));
     const offset = camera.position.sub(target);
     view.setFromVector3(offset);
     const turn = view.theta - theta;
-    view.theta = theta + Math.atan2(Math.sin(turn), Math.cos(turn)) * restore;
-    view.phi = lerp(phi, view.phi, restore);
-    view.radius = distance * (view.radius / distance) ** restore;
+    view.theta = theta + Math.atan2(Math.sin(turn),Math.cos(turn))*restore;
+    view.phi = lerp(phi,view.phi,restore);
+    view.radius = distance*(view.radius/distance)**restore;
     offset.setFromSpherical(view).add(focus);
     camera.lookAt(focus);
     if (enter < 1) {
-      const shift = Math.min(innerWidth * .11, innerHeight * .105) * (1 - enter);
-      camera.setViewOffset(innerWidth, innerHeight, shift, 0, innerWidth, innerHeight);
-    }
+      const shift = Math.min(innerWidth*.11,innerHeight*.105)*(1-enter);
+      camera.setViewOffset(innerWidth,innerHeight,shift,0,innerWidth,innerHeight);
+    } else camera.updateProjectionMatrix();
     return camera;
   }
 
@@ -303,17 +417,16 @@ export function createBoaShow(boa: Boa) {
       cry(t, boa, shot);
       return shot;
     }
-    if (t < homeRun) {
+    if (t < rise+1.02) {
       fly(t);
     } else if (t < sit) {
-      // Remove the cloth from picking as well as rendering after landing.
-      towel.group.removeFromParent();
-      pose(lerp(runStart, runEnd, clamp((t - homeRun) / (pivot - homeRun), 0, 1)), true,
-        smoothstep(t, pivot, sit));
+      pose(lerp(runStart, runEnd, clamp((t-walk)/(pivot-walk),0,1)), true,
+        smoothstep(t,pivot,sit), smoothstep(t,rise+1.02,walk));
     } else if (!seated) {
       pose(lerp(runStart, 1.11, Math.min(1, (t - sit) / (settled - sit))));
     }
     const shot = t < end ? followHome(t, original, target) : original;
+    effects.frame(t-snip,t-touchdown,shot,canvas.height);
     cry(t, boa, shot);
     speak(t);
     return shot;

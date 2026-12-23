@@ -452,7 +452,7 @@ function contactShadow() {
   const shadow = new Mesh(new PlaneGeometry(3.2, 3.2), new ShaderMaterial({
     transparent: true, depthWrite: false,
     uniforms: {
-      upright: { value: 0 }, strength: { value: 1 },
+      upright: { value: 0 }, strength: { value: 1 }, brace: { value: 0 },
       feet: { value: [new Vector3(-.148,0,1.15), new Vector3(.148,0,1.15)] },
     },
     vertexShader: `
@@ -464,7 +464,7 @@ function contactShadow() {
     `,
     fragmentShader: `
       varying vec2 ground;
-      uniform float upright, strength;
+      uniform float upright, strength, brace;
       uniform vec3 feet[2];
       float contact(vec3 foot) {
         float d = length(ground - foot.xz);
@@ -476,6 +476,8 @@ function contactShadow() {
         shade += .68 * (1. - smoothstep(.04, .164, length(ground - vec2(.56, .63))));
         float running = .53 * (1. - smoothstep(.05, 1.12, length(ground * vec2(1.2,.98))));
         float shadow = mix(shade, running, upright) + .68 * (contact(feet[0]) + contact(feet[1]));
+        shadow += brace * (.86 * (1. - smoothstep(.073,.25,length(ground-vec2(-1.03,1.34))))
+                         + .57 * (1. - smoothstep(.14,.41,length(ground-vec2(-.54,.33)))));
         gl_FragColor = vec4(.045,.064,.13, strength * min(.94, shadow));
       }
     `,
