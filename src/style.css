@@ -133,7 +133,41 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; strok
   pointer-events: none;
 }
 
-#curtain { background: #06132f; opacity: 0; }
+#curtain { background: black; opacity: 0; }
+
+#boa-reply {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: .55em 1.08em .65em;
+  width: max-content;
+  max-width: 72vw;
+  border: .12em solid #202139;
+  border-radius: 1.8em;
+  background: linear-gradient(#fffefa, #fff1d4);
+  box-shadow: 0 .14em #151d3e, 0 .35em 1.25em #061b42a1;
+  color: #24223a;
+  font: 700 clamp(14px, 2.55vmin, 28px)/1.22 system-ui, sans-serif;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+  transform-origin: bottom;
+  margin-top: -1.15em;
+}
+
+#boa-reply::after {
+  content: "";
+  position: absolute;
+  bottom: -.46em;
+  left: 50%;
+  width: .78em;
+  height: .78em;
+  background: #fff1d4;
+  border: solid #202139;
+  border-width: 0 .12em .12em 0;
+  box-shadow: .095em .095em #151d3e;
+  transform: translateX(-50%) rotate(45deg);
+}
 
 #cry span {
   position: absolute;
@@ -162,4 +196,8 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; strok
 @media (max-width: 620px), (max-height: 480px) {
   #whale-invite { font-size: 13px; padding: 0 13px; height: 35px; }
   .controls { right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); }
+}
+
+@media (max-height: 380px) {
+  #boa-reply { font-size: clamp(11px, 3.7vh, 14px); }
 }

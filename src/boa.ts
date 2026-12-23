@@ -10,13 +10,13 @@ const hoof = 0x39332f;
 
 // Paint the expression in front projection so it follows the sculpted
 // eyelids and muzzle. The canvas covers x = [-.8, .8], y = [1, 2.6].
-function expression(startled = false) {
+function expression(mood: 'seated' | 'startled' | 'annoyed') {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 1024;
   const ctx = canvas.getContext('2d')!;
   ctx.translate(512, 0);
   ctx.scale(640, 640);
-  const paint = (path: string, fill: string) => {
+  const paint = (path: string, fill: string | CanvasGradient) => {
     ctx.fillStyle = fill;
     ctx.fill(new Path2D(path));
   };
@@ -32,7 +32,27 @@ function expression(startled = false) {
     ctx.scale(side, 1);
     ctx.shadowColor = '#403630a6';
     ctx.shadowBlur = 13;
-    if (startled) {
+    if (mood === 'annoyed') {
+      // A sharp brow, dark plum eyelids and a small catchlight in each eye.
+      ctx.shadowColor = '#8c1d43ad';
+      ctx.shadowBlur = 24;
+      oval(.267, .616, .193, .092, '#ad5266', -.17);
+      ctx.shadowBlur = 0;
+      const lid = 'M.103 .656 Q.236 .486 .411 .592 Q.304 .711 .103 .656';
+      paint(lid, '#fff0e4');
+      ctx.save();
+      ctx.clip(new Path2D(lid));
+      oval(.245, .602, .092, .093, '#281520');
+      oval(.245, .618, .079, .072, '#713c40');
+      oval(.239, .594, .068, .073, '#1a101b');
+      oval(.214, .594, .015, .016, '#fff');
+      oval(.274, .621, .007, .008, '#fff4d9');
+      ctx.restore();
+      paint('M.084 .664 Q.189 .477 .38 .535 L.444 .503 L.415 .552 L.46 .534 L.411 .607 Q.242 .504 .084 .664', '#371423');
+      ctx.shadowColor = '#27121bbc';
+      ctx.shadowBlur = 9;
+      paint('M.024 .529 Q.202 .469 .415 .433 Q.373 .475 .269 .503 Q.132 .533 .082 .599 Z', '#211923');
+    } else if (mood === 'startled') {
       oval(.25, .606, .142, .151, '#302724');
       ctx.shadowBlur = 0;
       oval(.25, .611, .132, .139, '#fffcf4');
@@ -60,7 +80,35 @@ function expression(startled = false) {
     oval(.172, .984, .033, .01, '#1a1010', -.31);
     ctx.restore();
   }
-  if (startled) {
+  if (mood === 'annoyed') {
+    ctx.shadowColor = '#37222b88';
+    ctx.shadowBlur = 9;
+    paint('M-.036 .395 L.035 .383 L.024 .511 L.073 .545 L0 .532 L-.062 .553 L-.024 .508 Z', '#2c2226');
+    const gloss = ctx.createLinearGradient(0, 1.036, 0, 1.405);
+    gloss.addColorStop(0, '#ff93a5');
+    gloss.addColorStop(.34, '#c21a4c');
+    gloss.addColorStop(.73, '#f73166');
+    gloss.addColorStop(1, '#ff899e');
+    ctx.shadowColor = '#ee335ec0';
+    ctx.shadowBlur = 23;
+    paint('M-.289 1.182 C-.284 1.127 -.067 1.014 0 1.06 C.086 1.012 .306 1.104 .292 1.16 C.271 1.319 .173 1.394 .012 1.39 C-.186 1.393 -.24 1.312 -.289 1.182', gloss);
+    ctx.shadowBlur = 0;
+    const grin = 'M-.278 1.17 Q-.238 1.187 -.176 1.15 Q.011 1.099 .211 1.144 Q.261 1.164 .273 1.144 C.245 1.317 .071 1.193 -.181 1.261 Q-.253 1.262 -.278 1.17';
+    paint(grin, '#741227');
+    ctx.clip(new Path2D(grin));
+    const enamel = ctx.createLinearGradient(0, 1.12, 0, 1.25);
+    enamel.addColorStop(0, '#e69991');
+    enamel.addColorStop(.54, '#fff8e9');
+    enamel.addColorStop(1, '#f5d2c5');
+    for (let i = -3; i < 3; i++) {
+      ctx.fillStyle = enamel;
+      ctx.beginPath();
+      ctx.roundRect(.076 * i, 1.098, .075, .148 - .005 * (i + .5), .017);
+      ctx.fill();
+    }
+    return new CanvasTexture(canvas);
+  }
+  if (mood === 'startled') {
     ctx.shadowColor = '#723d2b91';
     ctx.shadowBlur = 12;
     oval(0, 1.24, .162, .151, '#502220');
@@ -83,6 +131,7 @@ const vertexShader = `
   attribute vec4 pigment;
   attribute vec3 rest;
   uniform float upright;
+  uniform float flying;
   attribute float region;
   varying vec3 coat, point, n, viewNormal;
   varying float part;
@@ -92,14 +141,23 @@ const vertexShader = `
     coat = pigment.rgb * mix(pigment.a, 1., upright * .83);
     n = normal;
     viewNormal = normalMatrix * normal;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+    vec3 p = position;
+    if (region < -1.5) {
+      coat *= 1. + vec3(3.38, 3.74, 3.96) * flying;
+    } else if (region < -.5) {
+      // Tuck both ears into the towel rolls.
+      p = mix(p, vec3(.43 * sign(p.x), 2.24, .25), smoothstep(.75, 1., flying));
+    }
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
   }
 `;
 
 const fragmentShader = `
   uniform sampler2D face;
   uniform sampler2D gasp;
+  uniform sampler2D scowl;
   uniform float surprise;
+  uniform float flying;
   uniform float upright;
   varying vec3 coat, point, n, viewNormal;
   varying float part;
@@ -119,12 +177,15 @@ const fragmentShader = `
       float saddle = -.87 * z + .142 * y + edge;
       float hip = length((point.yz - vec2(.092, .12)) * vec2(1.7, 1.));
       float pattern = mix(saddle - .044, blaze - .11, smoothstep(.85, 1.5, y));
+      float flank = .218 - length((point.xy - vec2(sign(point.x) * .61, .61 + .12 * point.x)) * vec2(1.12, .72)) + edge;
+      pattern = mix(pattern, max(pattern - .115, flank), flying);
       c = mix(c, ink, max(smoothstep(0., .017, pattern), 1. - smoothstep(.127, .14, hip + .37 * edge)));
       float muzzle = smoothstep(.78, 1.31, z) * (1. - smoothstep(1.53, 1.95, y));
       c = mix(c, vec3(1., .9, .82), muzzle * smoothstep(1.02, 1.26, y));
       if (z > .39 && y > 1.) {
         vec2 uv = (point.xy - vec2(-.8, 1.)) / 1.6;
         vec4 features = mix(texture2D(face, uv), texture2D(gasp, uv), surprise);
+        if (flying > 0.) features = mix(features, texture2D(scowl, uv), smoothstep(.42, .62, flying));
         c = mix(c, features.rgb, features.a);
       }
     }
@@ -249,7 +310,7 @@ function sculpture() {
     for (let i = 0; i <= 42; i++) {
       const t = i / 42;
       const size = Math.sin(Math.PI * t) ** .68;
-      ring(48, !i, 0, a => {
+      ring(48, !i, -1, a => {
         const c = Math.cos(a), h = -s * Math.sin(a) * size;
         const hollow = Math.max(0, c) ** 3 * size;
         const lining = Math.min(1, Math.max(0, (c * size - .564 - .15 * h) * 9));
@@ -282,7 +343,7 @@ function sculpture() {
     // One front hoof rests just above the other, turned in toward the knee.
     const reach = 1.236 - .049 * s;
     const hand = limb([[.222*s,wrist,1.17,.035], [.154*s,wrist,reach-.021,.127], [.09*s,wrist,reach,.135],
-      [.022*s,wrist,reach+.017,.106], [-.016*s,wrist,reach+.02,.002]], hoof, true, 0, s < 0 ? .94 : .18);
+      [.022*s,wrist,reach+.017,.106], [-.016*s,wrist,reach+.02,.002]], hoof, true, -2, s < 0 ? .94 : .18);
     const hip = new Vector3(.315*s, .26, 0), shoulder = new Vector3(.56*s, 1.135, .11);
     const between = (a: Vector3, b: Vector3, t: number) => a.clone().lerp(b, t);
     return (weight: number, knee: Vector3, ankle: Vector3, toe: Vector3, elbow: Vector3, wrist: Vector3) => {
@@ -315,7 +376,8 @@ function sculpture() {
   const seatedNormals = normals.clone();
   const material = new ShaderMaterial({
     uniforms: {
-      face: { value: expression() }, gasp: { value: expression(true) },
+      face: { value: expression('seated') }, gasp: { value: expression('startled') },
+      scowl: { value: expression('annoyed') }, flying: { value: 0 },
       surprise: { value: 0 }, upright: { value: 0 },
     }, vertexShader, fragmentShader,
   });
@@ -324,9 +386,10 @@ function sculpture() {
   extremities.frustumCulled = false;
   body.add(new Mesh(core, material), extremities);
 
-  function pose(weight: number, surprise: number, swing: number) {
+  function pose(weight: number, surprise: number, swing: number, flying = 0) {
     material.uniforms.upright.value = weight;
     material.uniforms.surprise.value = surprise;
+    material.uniforms.flying.value = flying;
     if (weight === 0) {
       live.copyArray(limbs.getAttribute('rest').array);
       normals.copyArray(seatedNormals.array);
