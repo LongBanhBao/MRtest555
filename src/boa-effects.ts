@@ -1,191 +1,152 @@
 import {
-  AdditiveBlending, BufferGeometry, DoubleSide, Float32BufferAttribute, Group,
-  InstancedBufferAttribute, InstancedBufferGeometry, MathUtils, Mesh,
-  Points, ShaderMaterial, Vector3, Vector4, type PerspectiveCamera,
+  AdditiveBlending, BufferGeometry, Float32BufferAttribute, Group,
+  MathUtils, Points, ShaderMaterial, Vector3, Vector4, type PerspectiveCamera,
 } from 'three';
 import { halfSpan, towPath } from './greeting';
 import { randomSource } from './random';
+import { createBursts, type Bloom } from './sky-bursts';
 
-const { lerp, smoothstep } = MathUtils;
+const { smoothstep } = MathUtils;
 const { sin, cos } = Math;
 const tau = Math.PI*2;
-const segments = 8;
+export const fireworksDuration = 5;
 
-// A curved strip per ember. The hot heads coast outward, leaving long
-// gold trails which break up and rain down as the larger shells cool.
-const vertexShader = `
-  uniform float age, pixels;
-  uniform vec3 hue, core;
-  attribute vec3 velocity;
-  attribute vec3 fuse;
-  varying vec3 light;
-  varying vec4 line;
-  varying vec3 flame;
-  vec3 path(float t) {
-    vec3 p = velocity * (1. - exp(-4.6*t));
-    p.y -= t*t * (.58 + .39*fuse.y);
-    return p;
-  }
-  void main(){
-    float seed = fuse.x;
-    float t = max(0.,age - .035*seed);
-    bool flash = seed < 0.;
-    float flicker = .5 + .5*sin(77.*seed + t*(25. + 63.*seed));
-    float fade = 1.-smoothstep(.54 + .21*seed,.79 + .21*seed,t);
-    float power = fade * (.71 + .55*flicker) * smoothstep(.0,.145,t);
-    float radius = .008 + .006*seed;
-    float trail = t * mix(.048+.13*fuse.y,.92,smoothstep(.19,.93,t));
-    float start = position.z / ${segments}.;
-    float end = start + 1./${segments}.;
-    vec3 a = path(mix(trail,t,start));
-    vec3 b = path(mix(trail,t,end));
-    if (flash) {
-      power = start == 0. ? 2.7*exp(-16.*age) : 0.;
-      a = b = vec3(0.);
-      radius = .24;
-    }
-    if (power < .002) {
-      gl_Position = vec4(2.,2.,2.,1.);
-      return;
-    }
-    vec3 tint = mix(hue,core,fuse.z);
-    vec3 white = vec3(1.,.9,.63);
-    light = mix(tint,white,flash ? .6 : .58*smoothstep(.84,.99,seed)) * power;
-    vec3 p = (modelViewMatrix * vec4(a,1.)).xyz;
-    vec3 q = (modelViewMatrix * vec4(b,1.)).xyz;
-    vec2 axis = q.xy-p.xy;
-    float len = length(axis);
-    axis = len < .00001 ? vec2(1.,0.) : axis/len;
-    float pixelSize = (-p.z-q.z)/(pixels*projectionMatrix[1][1]);
-    float w = max(length(modelViewMatrix[0].xyz)*radius,.68*pixelSize);
-    float x = mix(-3.*w,len+3.*w,position.x);
-    float y = position.y*3.*w;
-    vec2 vertex = p.xy + x*axis + y*vec2(-axis.y,axis.x);
-    gl_Position = projectionMatrix * vec4(vertex,mix(p.z,q.z,position.x),1.);
-    line = vec4(x/w,y/w,len/w,start);
-    flame = vec3(flash || end > .99 ? 1. : 0.,flicker,seed*33.+t*5.);
-  }
-`;
-const fragmentShader = `
-  uniform vec4 arch;
-  varying vec3 light;
-  varying vec4 line;
-  varying vec3 flame;
-  void main(){
-    float along = clamp(line.x / max(line.z,.001),0.,1.);
-    float u = line.w + along/${segments}.;
-    float d = length(line.xy - vec2(along*line.z,0.));
-    vec2 q = abs(line.xy - vec2(line.z,0.));
-    float r = length(q);
-    float beads = pow(.5+.5*sin(56.*u+flame.z),6.);
-    float trail = (.095+.74*u+.46*beads)*min(1.,line.z) * (exp(-2.65*d*d)+.17*exp(-1.28*d));
-    float tip = flame.x * (1.+1.3*flame.y) * (exp(-1.6*r*r)+.4*exp(-1.23*r));
-    float ray = flame.x * pow(flame.y,5.) * exp(-4.*min(q.x,q.y)-.61*r);
-    vec3 c = light * (tip+trail+ray) * (1.-smoothstep(1.7,2.99,d));
-    // Leave the pen strokes and their flourishes clear of the brightest sparks.
-    float x = abs(gl_FragCoord.x-arch.x)/arch.z;
-    float y = (arch.y-gl_FragCoord.y)/arch.w;
-    c *= 1.-.94*(1.-smoothstep(.94,1.1,x))*(1.-smoothstep(.52,1.07,abs(y-x*x)));
-    gl_FragColor = vec4(c,min(.8,.43*max(c.r,max(c.g,c.b))));
-  }
-`;
+const ruby = new Vector3(1,.036,.005), emerald = new Vector3(.018,1,.46);
+const azure = new Vector3(.03,.36,1), ice = new Vector3(.35,.9,1);
+const amber = new Vector3(1,.5,.064), gold = new Vector3(1,.71,.23);
+const pearl = new Vector3(1,.98,.8);
 
-function shellGeometry(kind: number) {
-  const random = randomSource(9934 + kind);
-  const geometry = new InstancedBufferGeometry();
-  const quad: number[] = [], indices: number[] = [];
-  for (let i = 0; i < segments; i++) {
-    quad.push(0,-1,i, 1,-1,i, 1,1,i, 0,1,i);
-    const k = i*4;
-    indices.push(k,k+1,k+2,k,k+2,k+3);
+// Positions are fractions of the frame. Radii use the height as one unit.
+// Swap the stars from below the inscription to above it in portrait, so
+// they never pass behind the lettering at intermediate aspect ratios.
+type Placement = [x: number, y: number, radius: number];
+function choreography(aspect: number) {
+  const wide = smoothstep(aspect,1,1.72);
+  const portrait = aspect < .78;
+  const tall = 1-smoothstep(aspect,.53,1.03);
+  const unit = Math.min(1,aspect);
+  const horizon = .748-.048*tall;
+  const outer = portrait ? .247 : .333+.018*wide;
+  const high = portrait ? .197-.056*smoothstep(aspect,.46,.78) : .351-.083*wide;
+  const radius = portrait ? .231*Math.min(.58,unit) : (.175+.086*wide)*unit;
+  const starY = portrait ? high : .445-.177*smoothstep(aspect,1.26,1.72);
+  const inner = portrait ? .302 : .161+.031*wide;
+  const low = .533-.097*wide-.01*tall;
+  const middle = unit*(portrait ? 1 : .7+.3*wide);
+  const cues: {
+    kind: Bloom, start: number, life: number, tint: Vector3, core: Vector3,
+    position: Placement, target?: Placement,
+  }[] = [];
+
+  // The two halves answer each other in the middle movement. Only the
+  // opening and the final curtain are struck in unison.
+  for (const side of [-1,1]) {
+    const right = side>0;
+    const echo = right ? .115 : 0;
+    function at(x: number, y: number, r: number): Placement {
+      return [side*x,y,r];
+    }
+    function flower(kind: Bloom, start: number, life: number, tint: Vector3, core: Vector3,
+                    position: Placement, launch?: number) {
+      if (launch !== undefined) {
+        const flight = Math.min(start,.51);
+        cues.push({kind:'comet',start:start-flight,life:flight,tint:gold,core:pearl,
+          position:at(launch,horizon,.196*unit),target:position});
+      }
+      cues.push({kind,start,life,tint,core,position});
+    }
+    function fan(start: number, base: number, height: number, tint: Vector3, life = 1.09) {
+      flower('fan',start,life,tint,pearl,
+        at(base*(.95+.05*wide),horizon,height*unit*(.77+.23*wide+.1*tall)));
+    }
+
+    // Touchdown. Red and gold shells unfold over a travelling fan of comets.
+    flower('chrysanthemum',0,1.78,ruby,ice,at(outer,high,radius));
+    fan(0,.142,.238,gold);
+    fan(.092,.272,.262,amber);
+    fan(.18,.41,.213,gold);
+    flower('peony',.35+echo,1.36,right ? emerald : azure,gold,
+      at(inner,low,.152*middle),.105);
+    flower('peony',.78+echo,1.17,gold,pearl,
+      at(.238-.128*tall,.104-.019*tall,.115*unit),.343);
+
+    // A chase of smaller flowers, then gold stars outlined in ice blue.
+    for (let i=0; i<3; i++) {
+      flower('peony',.967+.117*i+echo,1.06,i===1 ? ruby : gold,pearl,
+        at(.427-.128*i,.507+.051*sin(1.8*i)+.035*tall,.098*unit),.33-.099*i);
+    }
+    fan(1.12+echo,.39,.207,ice);
+    fan(1.38+echo,.225,.232,gold);
+    fan(1.69+echo,.11,.24,amber);
+    flower('star',1.43+echo,1.63,azure,ice,at(outer,starY,radius*.916),.144);
+    flower('chrysanthemum',1.94+echo,1.23,emerald,gold,
+      at(inner,low,.138*middle),.382);
+
+    // Finale. Staggered satellite bursts break through a broad gold willow.
+    flower('peony',2.285+echo,1.09,ruby,gold,at(outer+.054,low+.056,.131*middle),.26);
+    fan(2.41,.153,.275,amber);
+    fan(2.49,.312,.225,gold);
+    flower('willow',2.86,fireworksDuration-2.86,gold,ruby,
+      at(outer-.015,high-.022,radius*1.11),.18);
+    flower('peony',3.08,1.28,gold,pearl,
+      at(.183-.096*tall,.079+.007*tall,.105*unit),.267);
+    flower('chrysanthemum',3.23,1.51,ruby,gold,
+      at(inner,low,.177*middle),.35);
+    flower('peony',3.42,1.14,ice,pearl,
+      at(.432-.05*tall,.434+.064*tall,.116*middle));
+    fan(3.32,.409,.218,gold,1.44);
+    fan(3.4,.28,.293,gold,1.47);
+    fan(3.48,.151,.257,pearl,1.4);
+    for (let i=0; i<4; i++) {
+      flower('peony',3.78+.066*i,.984-.035*i,i%2 ? amber : gold,pearl,
+        at(.136+i*.096,.499+.067*sin(i*1.23)+.08*tall,.067*middle));
+    }
   }
-  geometry.setIndex(indices);
-  geometry.setAttribute('position',new Float32BufferAttribute(quad,3));
-  const v = [0,0,0], seeds = [-1,0,0];
-  // Two nested peonies, a ring of stars or a cascading golden willow.
-  const count = 336;
-  for (let i = 0; i < count; i++) {
-    const core = i >= 234;
-    const z = 2 * random() - 1;
-    const a = 2.39996*i + .11*random();
-    let radius = Math.sqrt(1-z*z)*(.88+.15*random());
-    if (kind === 1 && !core) radius = .99 + .063*Math.sin(9*a) + .03*random();
-    if (kind === 2 && !core) radius = .98 - .5*random()**1.9;
-    if (core) radius *= .51;
-    v.push(radius*Math.cos(a), radius*Math.sin(a), z*.49);
-    seeds.push(random(), random(), core ? 1 : random()**6);
-  }
-  geometry.instanceCount = count+1;
-  geometry.setAttribute('velocity',new InstancedBufferAttribute(new Float32Array(v),3));
-  geometry.setAttribute('fuse',new InstancedBufferAttribute(new Float32Array(seeds),3));
-  return geometry;
+  return cues;
 }
-
-const amber = [1,.54,.063], ruby = [1,.048,.014], jade = [.012,1,.56];
-const blue = [.054,.39,1], ice = [.27,.89,1], pearl = [1,.93,.64];
-const colors = [[amber,pearl],[ruby,amber],[jade,amber],[blue,ice],[ice,amber],[amber,ruby]];
-// Time, horizontal offset, height on wide/tall screens, radius, palette, shell.
-// Move the salvos above and below the words when there's less space at the sides.
-const score = [
-  [0,-.354,.294,.227,.192,0,2], [0,.352,.291,.224,.191,1,0],
-  [.18,-.197,.46,.512,.132,3,1], [.26,.207,.44,.488,.145,2,1],
-  [.61,.012,.096,.126,.128,0,0],
-  [.88,-.403,.53,.626,.124,2,0], [1.04,.389,.526,.61,.137,3,0],
-  [1.22,-.235,.118,.181,.128,1,1], [1.4,.244,.124,.203,.138,4,1],
-  [1.65,.355,.363,.524,.216,5,2], [1.83,-.347,.321,.51,.215,0,2],
-  [2.16,-.25,.512,.622,.157,1,0], [2.28,.226,.486,.59,.154,3,1],
-  [2.49,0,.071,.145,.134,0,2],
-  [2.8,-.233,.39,.493,.164,4,0], [2.8,.237,.38,.488,.175,2,0],
-  [3.06,.379,.244,.265,.219,1,0], [3.06,-.366,.246,.26,.216,1,0],
-  [3.29,-.09,.091,.12,.131,0,2], [3.29,.095,.095,.123,.134,0,2],
-  [3.5,-.345,.387,.5,.221,0,2], [3.5,.344,.391,.493,.221,0,2],
-];
-
-const shellLife = (kind: number) => kind === 2 ? 1.5 : 1.31;
-export const fireworksDuration = Math.max(...score.map(([start,,,,,,kind]) => start + shellLife(kind)));
 
 function fireworks() {
   const sky = new Group();
   const arch = new Vector4(), top = new Vector3(), edge = new Vector3();
-  const shapes = [0,1,2].map(shellGeometry);
-  const shells = score.map(([start,x,y,tall,radius,color,kind]) => {
-    const [hue,core] = colors[color];
-    const uniforms = {
-      pixels: {value:1}, arch: {value:arch}, age: {value:0},
-      hue: {value:new Vector3(...hue)}, core: {value:new Vector3(...core)},
-    };
-    const mesh = new Mesh(shapes[kind],new ShaderMaterial({
-      vertexShader,fragmentShader,uniforms,side:DoubleSide,forceSinglePass:true,
-      transparent:true,premultipliedAlpha:true,depthWrite:false,
-    }));
-    mesh.frustumCulled = false;
-    mesh.renderOrder = -2;
-    sky.add(mesh);
-    return {mesh,uniforms,start,x,y,tall,radius,life:shellLife(kind)};
+  const burst = createBursts(arch);
+  const effects = choreography(1).map(({kind,start,life,tint,core}) => {
+    const {body,uniforms} = burst(kind,tint,core);
+    sky.add(body);
+    return {start,life,body,uniforms};
   });
+  let lastAspect = 0;
+  function layout(aspect: number) {
+    const width = Math.min(2.45,aspect);
+    const cues = choreography(width);
+    effects.forEach(({body,uniforms},i) => {
+      const { kind, position:[x,y,r],target } = cues[i];
+      body.position.set(x*width,.5-y,0);
+      body.scale.setScalar(r);
+      if (kind === 'fan') body.scale.x *= .67+.33*smoothstep(width,1,1.72);
+      if (target) {
+        uniforms.ascent.value.set((target[0]-x)*width/r,(y-target[1])/r,0);
+      }
+    });
+    lastAspect = aspect;
+  }
 
   function update(age: number, root: Group, shot: PerspectiveCamera, pixels: number) {
-    const aspect = shot.aspect;
-    const wide = smoothstep(aspect,.52,1.43);
-    // The camera faces the centred arch during the display. Project its
-    // crown and outer end into the same pixel coordinates as the shader.
+    if (shot.aspect !== lastAspect) layout(shot.aspect);
     shot.updateMatrixWorld();
     root.localToWorld(towPath(0,top)).project(shot);
     root.localToWorld(towPath(halfSpan,edge)).project(shot);
-    arch.set(aspect,1+top.y,edge.x*aspect,top.y-edge.y).multiplyScalar(pixels/2);
-    // Project each shell onto a plane well behind the island. Offsets and
-    // sizes share a unit of one frame height, including in portrait mode.
-    const distance = shot.position.length() + 48;
+    arch.set(shot.aspect,1+top.y,edge.x*shot.aspect,top.y-edge.y).multiplyScalar(pixels/2);
+
+    // Place the display behind the island, facing the locked camera.
+    const distance = shot.position.length()+48;
     sky.position.set(0,0,-distance).applyQuaternion(shot.quaternion).add(shot.position);
     root.worldToLocal(sky.position);
     sky.quaternion.copy(root.quaternion).invert().multiply(shot.quaternion);
     sky.scale.setScalar(2*distance*Math.tan(shot.fov*Math.PI/360));
-    for (const {mesh,uniforms,start,x,y,tall,radius,life} of shells) {
+    for (const {start,life,body,uniforms} of effects) {
       const t = (age-start)/life;
-      mesh.visible = t >= 0 && t < 1;
-      if (!mesh.visible) continue;
-      mesh.position.set(x*Math.min(2.25,aspect)*lerp(.78,1,wide), .5-lerp(tall,y,wide),0);
-      mesh.scale.setScalar(radius*Math.min(1,aspect*1.06));
+      body.visible = t >= 0 && t < 1;
+      if (!body.visible) continue;
       uniforms.pixels.value = pixels;
       uniforms.age.value = t;
     }
