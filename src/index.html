@@ -19,23 +19,43 @@
       <div id="curtain" aria-hidden="true"></div>
     </div>
     <p id="hint">Kéo để xoay · Kéo chuột phải để di chuyển · Cuộn để thu phóng · Nhấp đúp để đổi tâm</p>
-    <div class="controls">
-      <button id="focus" aria-label="Ngắm cây thông" title="Ngắm cây thông">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5M7.5 10.5h6"/>
-          <path class="plus" d="M10.5 7.5v6"/>
-        </svg>
-      </button>
-      <button id="reset" aria-label="Về toàn cảnh" title="Về toàn cảnh">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3.5 10a8.6 8.6 0 1 1 1.7 7.5M3.5 4.5V10H9"/>
-        </svg>
-      </button>
-      <button id="fullscreen" aria-label="Toàn màn hình" title="Toàn màn hình" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>
-        </svg>
-      </button>
+    <div id="dock">
+      <div class="controls">
+        <button id="focus" aria-label="Ngắm cây thông" title="Ngắm cây thông">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5M7.5 10.5h6"/>
+            <path class="plus" d="M10.5 7.5v6"/>
+          </svg>
+        </button>
+        <button id="reset" aria-label="Về toàn cảnh" title="Về toàn cảnh">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3.5 10a8.6 8.6 0 1 1 1.7 7.5M3.5 4.5V10H9"/>
+          </svg>
+        </button>
+        <button id="fullscreen" aria-label="Toàn màn hình" title="Toàn màn hình" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>
+          </svg>
+        </button>
+      </div>
+      <div id="sound" hidden>
+        <button id="speaker" type="button" aria-label="Bật âm thanh" title="Bật âm thanh">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 9h4l5-4v14l-5-4H3z"/>
+            <path class="silent" d="m16 10 5 5m-5 0 5-5"/>
+            <path class="audible" d="M15.6 8.9a4.8 4.8 0 0 1 0 6.2M18.5 5.9a8.9 8.9 0 0 1 0 12.2"/>
+          </svg>
+        </button>
+        <button id="levels" type="button" aria-label="Chỉnh âm lượng" title="Chỉnh âm lượng" aria-controls="mixer" aria-expanded="false">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4"/></svg>
+        </button>
+        <div id="mixer" role="group" aria-label="Âm lượng" hidden>
+          <label for="music">Nhạc nền <output id="music-level" for="music"></output></label>
+          <input id="music" type="range" value="62" aria-label="Nhạc nền">
+          <label for="effects">Hiệu ứng <output id="effects-level" for="effects"></output></label>
+          <input id="effects" type="range" value="78" aria-label="Hiệu ứng">
+        </div>
+      </div>
     </div>
     <p id="error" role="alert" hidden>Không thể mở cảnh 3D. Hãy bật tăng tốc đồ họa và tải lại trang bằng trình duyệt hỗ trợ WebGL 2.</p>
     <noscript>Hãy bật JavaScript để khám phá đảo Giáng sinh.</noscript>

@@ -191,6 +191,7 @@ export function createFireworks() {
     uniforms.progress.value = progress;
     uniforms.height.value = height;
     bursts.visible = true;
+    return end;
   }
 
   return { bursts, update };

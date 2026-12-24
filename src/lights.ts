@@ -6,6 +6,7 @@ import {
 import { randomSource } from './random';
 
 const tau = Math.PI * 2;
+const wavePeriod = 3.6, wavesPerTurn = 2.38;
 
 function hangingCable(anchors: Vector3[]) {
   const path = [anchors[0]];
@@ -28,6 +29,8 @@ function hangingCable(anchors: Vector3[]) {
 }
 
 export class FairyLights {
+  readonly wave = new Group();
+  private readonly route: Vector3[] = [];
   private readonly positions: number[] = [];
   private readonly settings: number[] = [];
   private readonly random = randomSource(5272);
@@ -42,6 +45,11 @@ export class FairyLights {
   update(seconds: number, height: number) {
     this.time.value = seconds;
     this.height.value = height;
+    // Follow one moving crest along the actual cable for positional audio.
+    if (this.route.length) {
+      const index = Math.floor(seconds / wavePeriod * 100) % this.route.length;
+      this.wave.position.copy(this.route[index]);
+    }
   }
 
   garland(hooks: Vector3[]) {
@@ -73,6 +81,7 @@ export class FairyLights {
       const isBulb = i % steps === 0;
       if (isBulb) glass.push(point);
       settings.push(turns, isBulb ? 1 : 0);
+      while (this.route.length <= 100 * wavesPerTurn * turns) this.route.push(point);
     }
 
     // Unlit bulbs still catch reflections from the snow and moon.
@@ -81,6 +90,7 @@ export class FairyLights {
       new MeshPhongMaterial({ color: 0x96846b, specular: 0xffedcd, shininess: 24, flatShading: false }),
       glass.length,
     );
+    group.add(this.wave);
     const transform = new Matrix4();
     glass.forEach((p, i) => bulbs.setMatrixAt(i, transform.makeTranslation(p)));
     const cord = new Line(new BufferGeometry().setFromPoints(path),
@@ -117,7 +127,7 @@ export class FairyLights {
           float bulb = settings.y;
           // Stagger the crests between tiers. Each tail fades completely
           // before the next wave reaches the same bulb.
-          float age = fract(seconds / 3.6 - 2.38 * turns + .14) - .14;
+          float age = fract(seconds / ${wavePeriod} - ${wavesPerTurn} * turns + .14) - .14;
           float trail = smoothstep(-.14, .0, age) * (1. - smoothstep(.12, .84, age));
           float crest = age * (12. + 4. * length(position.xz));
           float peak = exp(-crest * crest);

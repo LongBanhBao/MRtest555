@@ -24,7 +24,7 @@ canvas:active { cursor: grabbing; }
 .inviting canvas { cursor: pointer; }
 canvas.playing { cursor: default; }
 
-#hint, .controls {
+#hint, #dock {
   position: absolute;
   bottom: max(24px, env(safe-area-inset-bottom));
 }
@@ -40,11 +40,12 @@ canvas.playing { cursor: default; }
   transition: opacity .45s;
 }
 
-.controls {
-  right: max(26px, env(safe-area-inset-right));
+#dock, .controls {
   display: flex;
   gap: 10px;
 }
+
+#dock { right: max(26px, env(safe-area-inset-right)); }
 
 button {
   padding: 10px;
@@ -63,6 +64,48 @@ button:hover, button:focus-visible { background: #315384aa; }
 button:focus-visible { outline: 2px solid white; }
 button[aria-pressed="true"] .plus { display: none; }
 svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+#sound {
+  display: flex;
+  border: 1px solid #e2f6ff50;
+  border-radius: 24px;
+  background: #07193680;
+  backdrop-filter: blur(14px);
+  height: 42px;
+  transition: opacity .3s;
+}
+
+#sound button {
+  height: 42px;
+  border: none;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+#sound button:is(:hover, :focus-visible) { background: #315384aa; }
+#speaker { width: 42px; border-radius: 22px 0 0 22px; }
+#speaker:not(.on) .audible, #speaker.on .silent { display: none; }
+#levels { width: 30px; padding: 7px 8px 7px 6px; border-radius: 0 22px 22px 0; }
+#levels[aria-expanded="true"] svg { transform: rotate(180deg); }
+#sound.performing:not(:hover, :focus-within, :has(#levels[aria-expanded="true"])) { opacity: .45; }
+
+#mixer {
+  position: absolute;
+  bottom: 54px;
+  right: -1px;
+  width: min(208px, 100vw - 74px);
+  padding: 16px 18px 12px;
+  border: 1px solid #cbe5ff47;
+  border-radius: 18px;
+  box-shadow: 0 10px 30px #00102e4d;
+  background: linear-gradient(145deg, #142d50fa, #091831fa);
+  font-size: .86rem;
+}
+
+#mixer label { display: flex; justify-content: space-between; }
+#mixer output { font-variant-numeric: tabular-nums; color: #ffe2a3; }
+#mixer input { accent-color: #ffdc90; width: 100%; height: 24px; margin: 2px 0; cursor: pointer; }
+#mixer input + label { margin-top: 7px; }
 
 #whale-invite, #boa-invite {
   position: absolute;
@@ -189,13 +232,18 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; strok
   text-align: center;
 }
 
-@media (max-width: 840px), (max-height: 480px) {
+@media (max-width: 945px), (max-height: 480px) {
   #hint { display: none; }
 }
 
 @media (max-width: 620px), (max-height: 480px) {
   #whale-invite { font-size: 13px; padding: 0 13px; height: 35px; }
-  .controls { right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); }
+  #dock { right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); }
+}
+
+@media (max-width: 300px) {
+  #dock, .controls { gap: 4px; }
+  #dock { right: 6px; }
 }
 
 @media (max-height: 380px) {

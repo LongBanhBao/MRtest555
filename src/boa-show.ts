@@ -14,6 +14,11 @@ const snip = tow + 7.21, touchdown = snip + 2.22;
 const pan = touchdown + fireworksDuration, rise = pan + 2.89, walk = rise + 1.75;
 const pivot = walk + 4.7, sit = pivot + .86;
 const settled = sit + 1.16, end = settled + 1.65;
+const strokeRate = 1.47, replyAt = liftOff + 1.14;
+export const boaTimes = {
+  jump, fall, exit, liftOff, strokeRate, replyAt, tow,
+  snip, touchdown, pan, rise, walk, pivot, sit,
+};
 const tau = 2 * Math.PI;
 const depth = (exit - jump) * (4.8 - 5.6 * (exit - jump)) + .93;
 const towStart = -56.3, towEnd = halfSpan + 6;
@@ -103,7 +108,7 @@ export function createBoaShow(boa: Boa) {
   const path = new CubicBezierCurve3(landing,new Vector3(2.34,0,6.77),
     new Vector3(0,0,4.05),new Vector3(0,0,standZ));
   const stepPoint = new Vector3(), direction = new Vector3();
-  let seated = true;
+  let seated = true, footfalls = 0;
 
   function placeShadow(z: number, heading: number, strength: number, x = 0) {
     shadow.rotation.set(-Math.PI / 2, heading, 0, 'YXZ');
@@ -124,6 +129,8 @@ export function createBoaShow(boa: Boa) {
     const fraction = distanceFraction(t);
     const distance = runway * fraction;
     const cycles = distance / stride;
+    // Each hoof plants when its phase wraps through zero, half a stride apart.
+    footfalls = Math.floor(2 * (cycles + .2));
     const beat = tau * cycles;
     const tuck = home ? 0 : smoothstep(t, runEnd - .23, jump - .13) * (1 - smoothstep(t, jump - .13, jump));
     const air = Math.max(0, t - jump);
@@ -215,7 +222,7 @@ export function createBoaShow(boa: Boa) {
     const unwind = smoothstep(t, touchdown+.04, touchdown+.64);
     const open = 1 - smoothstep(t, rise+.22, rise+.99);
     const cape = smoothstep(t,touchdown-1.12,touchdown-.29);
-    const stroke = tau * 1.47 * time;
+    const stroke = tau * strokeRate * time;
     const amplitude = 1 - smoothstep(t,snip-.94,snip+.18);
     const bob = -.125 * Math.cos(stroke - .65) * amplitude;
 
@@ -321,7 +328,7 @@ export function createBoaShow(boa: Boa) {
   }
 
   function speak(t: number) {
-    const show = smoothstep(t, liftOff + 1.14, liftOff + 1.47);
+    const show = smoothstep(t, replyAt, replyAt + .33);
     const opacity = show * (1 - smoothstep(t, tow - .43, tow));
     reply.hidden = opacity <= 0;
     if (reply.hidden) return;
@@ -437,6 +444,7 @@ export function createBoaShow(boa: Boa) {
   }
 
   function frame(t: number, original: PerspectiveCamera, target: Vector3) {
+    footfalls = 0;
     const dark = smoothstep(t, exit + .3, cut) * (1 - smoothstep(t, cut + .1, liftOff));
     curtain.style.opacity = String(.7 * dark);
     if (t < cut) {
@@ -468,5 +476,5 @@ export function createBoaShow(boa: Boa) {
     speak(t);
     return shot;
   }
-  return { frame, end };
+  return { frame, end, get footfalls() { return footfalls; } };
 }

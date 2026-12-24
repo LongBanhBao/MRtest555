@@ -10,6 +10,7 @@ const { smoothstep } = MathUtils;
 const { sin, cos } = Math;
 const tau = Math.PI*2;
 export const fireworksDuration = 5;
+export const starsAt = 1.43, willowsAt = 2.86;
 
 const ruby = new Vector3(1,.036,.005), emerald = new Vector3(.018,1,.46);
 const azure = new Vector3(.03,.36,1), ice = new Vector3(.35,.9,1);
@@ -78,7 +79,7 @@ function choreography(aspect: number) {
     fan(1.12+echo,.39,.207,ice);
     fan(1.38+echo,.225,.232,gold);
     fan(1.69+echo,.11,.24,amber);
-    flower('star',1.43+echo,1.63,azure,ice,at(outer,starY,radius*.916),.144);
+    flower('star',starsAt+echo,1.63,azure,ice,at(outer,starY,radius*.916),.144);
     flower('chrysanthemum',1.94+echo,1.23,emerald,gold,
       at(inner,low,.138*middle),.382);
 
@@ -86,7 +87,7 @@ function choreography(aspect: number) {
     flower('peony',2.285+echo,1.09,ruby,gold,at(outer+.054,low+.056,.131*middle),.26);
     fan(2.41,.153,.275,amber);
     fan(2.49,.312,.225,gold);
-    flower('willow',2.86,fireworksDuration-2.86,gold,ruby,
+    flower('willow',willowsAt,fireworksDuration-willowsAt,gold,ruby,
       at(outer-.015,high-.022,radius*1.11),.18);
     flower('peony',3.08,1.28,gold,pearl,
       at(.183-.096*tall,.079+.007*tall,.105*unit),.267);

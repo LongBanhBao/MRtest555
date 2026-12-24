@@ -67,6 +67,10 @@ function arrange(waves: Portrait[][], aspect: number) {
   }));
 }
 
+export function shellLifetime(journey: Journey) {
+  return (journey.land - journey.apex) / (1 + 2*split);
+}
+
 export function createFinale(star: Group) {
   const group = new Group();
   const amber = [1,.675,.265], frost = [.29,.77,1], jade = [.18,1,.76], blue = [.33,.44,1];
@@ -106,7 +110,7 @@ export function createFinale(star: Group) {
     launch.update(flight,height);
     // The next shell ignites at 86% of the preceding shell's life.
     // The third cloud's last ember expires exactly at the star's landing.
-    const time = (t - journey.apex) / (journey.land - journey.apex) * (1 + 2*split);
+    const time = (t - journey.apex) / shellLifetime(journey);
     const wave = MathUtils.clamp(Math.floor(time/split), 0, 2);
     camera.updateMatrixWorld();
     star.getWorldPosition(tip).project(camera);

@@ -3,6 +3,7 @@ import {
   Scene, Spherical, SRGBColorSpace, TextureLoader, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createSound } from './audio';
 import { createBoaShow } from './boa-show';
 import { createFinale } from './finale';
 import { createFireworks } from './fireworks';
@@ -58,6 +59,7 @@ function start(context: WebGL2RenderingContext) {
   const snow = createSnow(renderer, scene);
   star.visible = true;
   const swimmer = createWhale();
+  const sound = createSound({ boa: boa.body, whale: swimmer.whale, star, wave: lights.wave, tree });
   const dust = createStardust();
   const fireworks = createFireworks();
   const finale = createFinale(star);
@@ -221,6 +223,7 @@ function start(context: WebGL2RenderingContext) {
   let show: Journey | typeof boaShow | undefined;
   function lockShow(playing: boolean) {
     controls.enabled = !playing;
+    sound.lock(playing);
     toolbar.hidden = playing;
     hint.hidden = playing;
     canvas.classList.toggle('playing', playing);
@@ -241,10 +244,15 @@ function start(context: WebGL2RenderingContext) {
     controls.enableDamping = !motion.matches;
     dirty = true;
   });
+  document.addEventListener('visibilitychange', () => { lastFrame = performance.now(); });
   renderer.setAnimationLoop(now => {
-    const delta = Math.min(now - lastFrame, show && elapsed > 0 ? 200 : 80);
+    if (document.hidden) return;
+    const delta = MathUtils.clamp(now - lastFrame, 0, show && elapsed > 0 ? 200 : 80);
     // Give both performances up to 60 fps, keeping the idle scene at 30 fps.
-    if (!moving && !dirty && (show ? delta < 15 : motion.matches || delta < 32)) return;
+    if (!moving && !dirty && (show ? delta < 15 : motion.matches || delta < 32)) {
+      if (!show && motion.matches) sound.frame(undefined, 0, camera, 0);
+      return;
+    }
     lastFrame = now;
     dirty = false;
     if (moving) {
@@ -288,7 +296,7 @@ function start(context: WebGL2RenderingContext) {
       swimmer.update(swimTime, phase);
     }
     dust.update(journey, elapsed, swimmer, star, canvas.height);
-    fireworks.update(journey, elapsed, canvas.height);
+    const bursts = fireworks.update(journey, elapsed, canvas.height);
     const shot = show ? show.frame(elapsed, camera, controls.target) : camera;
     finale.update(journey, elapsed, canvas.height, shot);
     if (show === boaShow && shot === camera) {
@@ -297,6 +305,8 @@ function start(context: WebGL2RenderingContext) {
     }
     if (!show && !controls.enabled) lockShow(false);
     renderer.render(scene, shot);
+    if (show === boaShow) sound.frame('boa', elapsed, shot, boaShow.footfalls);
+    else sound.frame(journey, elapsed, shot, bursts ?? 0);
     invite(!!show);
   });
 }
